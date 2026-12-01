@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-entry-mark"
+description = "Enables the list_entry_mark command without any pre-configured scope."
+commands.allow = ["list_entry_mark"]
+
+[[permission]]
+identifier = "deny-list-entry-mark"
+description = "Denies the list_entry_mark command without any pre-configured scope."
+commands.deny = ["list_entry_mark"]

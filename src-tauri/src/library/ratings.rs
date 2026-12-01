@@ -65,7 +65,8 @@ fn edition_of_track(conn: &Connection, track_id: &str) -> AppResult<String> {
     .ok_or_else(|| AppError::not_found("track", track_id))
 }
 
-/// Set (0–10 half-stars, zero included) or clear (`None`) a track rating.
+/// Set (0–10 half-stars, zero included) or clear (`None`) a track rating. Rating a track
+/// ticks it as listened on its album's Listen List entry; clearing a rating leaves the tick.
 pub fn set_track(
     tx: &Transaction<'_>,
     track_id: &str,
@@ -73,6 +74,9 @@ pub fn set_track(
 ) -> AppResult<RatingSummary> {
     let track_id = parse_uuid("track", track_id)?;
     personal::set_track_rating(tx, &track_id, half_stars(rating)?)?;
+    if rating.is_some() {
+        personal::mark_listen_list_track_if_listed(tx, &track_id)?;
+    }
     summary(tx, &edition_of_track(tx, &track_id)?)
 }
 

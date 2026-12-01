@@ -322,6 +322,7 @@ async fn initial_upload_to_an_empty_repository_then_download() {
             title: title.into(),
             year: Some(1997),
             position: None,
+            kind: Default::default(),
         };
         lists::create(
             tx,

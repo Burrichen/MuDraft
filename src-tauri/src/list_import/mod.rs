@@ -1,9 +1,11 @@
-//! Import a ranked album list from a web page. Only addresses on a short allow-list of
+//! Import a ranked album list (Pitchfork) or an episode tracklist (NTS) from a web page. Only addresses on a short allow-list of
 //! sites are fetched (a user-supplied address must never make the app reach arbitrary
 //! hosts), and nothing is saved here: the renderer shows the result for review first.
 //! Networking is native (Rust), like every other provider call.
 
+pub mod nts;
 pub mod pitchfork;
+pub mod spotify_csv;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -12,10 +14,15 @@ use reqwest::Url;
 use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
-use crate::library::lists::MAX_ENTRIES;
+use crate::library::lists::{EntryKind, MAX_ENTRIES};
 use crate::metadata::BoxFuture;
 
-const ALLOWED_HOSTS: &[&str] = &["pitchfork.com", "www.pitchfork.com"];
+const ALLOWED_HOSTS: &[&str] = &[
+    "pitchfork.com",
+    "www.pitchfork.com",
+    "nts.live",
+    "www.nts.live",
+];
 const MAX_PAGE_BYTES: usize = 16 * 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_NAME_CHARS: usize = 300;
@@ -27,14 +34,20 @@ pub struct ImportedEntry {
     pub title: String,
     pub year: Option<i64>,
     pub position: i64,
+    pub kind: EntryKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListImport {
     pub name: String,
-    pub source_url: String,
+    /// The page the list came from; `None` for a file.
+    pub source_url: Option<String>,
+    /// The page's picture, when it has one (an NTS episode's artwork).
+    pub image_url: Option<String>,
     pub entries: Vec<ImportedEntry>,
+    /// One line for the review step, such as how many tracks were grouped.
+    pub summary: Option<String>,
 }
 
 fn allowed_host(url: &Url) -> bool {
@@ -60,7 +73,7 @@ pub fn supported_url(raw: &str) -> AppResult<Url> {
     {
         return Err(AppError::validation(
             "address",
-            "MuDraft can import lists from Pitchfork story pages (pitchfork.com). That address isn’t supported.",
+            "MuDraft can import lists from Pitchfork story pages (pitchfork.com) and NTS episodes (nts.live). That address isn’t supported.",
         ));
     }
     url.set_query(None);
@@ -156,8 +169,12 @@ impl ListImporter {
     /// Fetch and read the list at `raw_url`. Writes nothing.
     pub async fn preview(&self, raw_url: &str) -> AppResult<ListImport> {
         let url = supported_url(raw_url)?;
-        let html = self.pages.get(&url).await?;
-        let mut list = pitchfork::parse(&html, url.as_str())?;
+        let mut list = if nts::is_nts_host(&url) {
+            nts::preview(self.pages.as_ref(), &url).await?
+        } else {
+            let html = self.pages.get(&url).await?;
+            pitchfork::parse(&html, url.as_str())?
+        };
         list.name = list.name.chars().take(MAX_NAME_CHARS).collect();
         list.entries.truncate(MAX_ENTRIES);
         Ok(list)
@@ -212,10 +229,65 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(list.name, "Best Albums");
-        assert_eq!(list.source_url, "https://pitchfork.com/story/best/");
+        assert_eq!(
+            list.source_url.as_deref(),
+            Some("https://pitchfork.com/story/best/")
+        );
         assert_eq!(list.entries.len(), 2);
         assert_eq!(list.entries[0].title, "One");
         assert_eq!(list.entries[0].year, Some(2000));
+    }
+
+    /// Answers the NTS API calls by what the address ends with, and records them.
+    struct Nts(std::sync::Mutex<Vec<String>>);
+
+    impl PageFetcher for Nts {
+        fn get<'a>(&'a self, url: &'a Url) -> BoxFuture<'a, AppResult<String>> {
+            Box::pin(async move {
+                self.0.lock().unwrap().push(url.as_str().to_owned());
+                Ok(if url.path().ends_with("/tracklist") {
+                    r#"{"results":[{"artist":"Biggavell","title":"So Hard"},{"artist":"Unknown Artist","title":"x"}]}"#
+                } else {
+                    r#"{"name":"Show w/ Host","broadcast":"2026-10-09T12:00:00+00:00","media":{"picture_medium_large":"https://media2.ntslive.co.uk/resize/800x800/p.jpeg"}}"#
+                }
+                .into())
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn an_nts_episode_is_read_through_its_own_api_only() {
+        let pages = Arc::new(Nts(Default::default()));
+        let importer = ListImporter::new(pages.clone());
+        let list = importer
+            .preview("https://nts.live/shows/show/episodes/show-9th-october-2026?x=1")
+            .await
+            .unwrap();
+        assert_eq!(list.name, "Show w/ Host — 2026-10-09");
+        assert_eq!(list.entries.len(), 1);
+        assert_eq!(list.entries[0].kind, EntryKind::Track);
+        assert_eq!(
+            list.image_url.as_deref(),
+            Some("https://media2.ntslive.co.uk/resize/800x800/p.jpeg")
+        );
+        assert_eq!(
+            list.source_url.as_deref(),
+            Some("https://nts.live/shows/show/episodes/show-9th-october-2026")
+        );
+        assert_eq!(
+            *pages.0.lock().unwrap(),
+            [
+                "https://www.nts.live/api/v2/shows/show/episodes/show-9th-october-2026",
+                "https://www.nts.live/api/v2/shows/show/episodes/show-9th-october-2026/tracklist",
+            ]
+        );
+        // A show page or the home page is not an episode.
+        for bad in ["https://www.nts.live/shows/show", "https://www.nts.live/"] {
+            assert_eq!(
+                importer.preview(bad).await.unwrap_err().code(),
+                "validation"
+            );
+        }
     }
 
     #[tokio::test]

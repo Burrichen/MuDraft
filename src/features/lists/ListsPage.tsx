@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import { ProgressBar } from "../../components/ProgressBar";
 import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { useLibraryVersion } from "../../services/libraryEvents";
-import { createList, listLists, type ListSummary } from "../../services/lists";
+import { createList, isNtsList, listLists, type ListSummary } from "../../services/lists";
 import { ImportListDialog } from "./ImportListDialog";
 import { NameListDialog } from "./ListDialogs";
 import "./lists.css";
@@ -29,21 +29,83 @@ function host(url: string): string {
 }
 
 function ListCard({ list, from }: { list: ListSummary; from: string }) {
-  const { total, listened, onListenList } = list.progress;
+  const { total, listened, onListenList, tracks } = list.progress;
   return (
     <li>
       <Link className="list-card" to={`/lists/${list.id}`} state={{ from }}>
         <span className="list-card-title">{list.name}</span>
         <span className="list-muted">
-          {total} album{total === 1 ? "" : "s"}
+          {total - tracks > 0 || tracks === 0
+            ? `${String(total - tracks)} album${total - tracks === 1 ? "" : "s"}`
+            : null}
+          {total - tracks > 0 && tracks > 0 && " · "}
+          {tracks > 0 && `${String(tracks)} track${tracks === 1 ? "" : "s"}`}
           {list.sourceUrl && ` · from ${host(list.sourceUrl)}`}
         </span>
-        <ProgressBar label="Listened" value={listened} max={total} />
+        {total > 0 && <ProgressBar label="Listened" value={listened} max={total} />}
         {onListenList > 0 && (
           <span className="list-muted">{onListenList} more on your Listen List</span>
         )}
       </Link>
     </li>
+  );
+}
+
+/** A collapsible group of lists, such as the lists imported from NTS. */
+function ListSection({
+  title,
+  lists,
+  from,
+}: {
+  title: string;
+  lists: ListSummary[];
+  from: string;
+}) {
+  const [expanded, setExpanded] = useState(true);
+  const panelId = useId();
+  return (
+    <section className="lists-section" aria-label={`${title} lists`}>
+      <h2 className="lists-section-title">
+        <button
+          type="button"
+          className="lists-section-toggle"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          onClick={() => {
+            setExpanded((e) => !e);
+          }}
+        >
+          <span className="lists-section-chevron" aria-hidden="true">
+            {expanded ? "▾" : "▸"}
+          </span>
+          {title}
+          <span className="list-muted"> ({lists.length})</span>
+        </button>
+      </h2>
+      <ul id={panelId} className="lists-grid" aria-label={title} hidden={!expanded}>
+        {lists.map((list) => (
+          <ListCard key={list.id} list={list} from={from} />
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** Lists from NTS get their own collapsible section; every other list stays at the top. */
+function ListGroups({ lists, from }: { lists: ListSummary[]; from: string }) {
+  const nts = lists.filter(isNtsList);
+  const others = lists.filter((l) => !isNtsList(l));
+  return (
+    <>
+      {others.length > 0 && (
+        <ul className="lists-grid" aria-label="Lists">
+          {others.map((list) => (
+            <ListCard key={list.id} list={list} from={from} />
+          ))}
+        </ul>
+      )}
+      {nts.length > 0 && <ListSection title="NTS" lists={nts} from={from} />}
+    </>
   );
 }
 
@@ -54,7 +116,10 @@ export function ListsPage() {
   const navigate = useNavigate();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
-  const [dialog, setDialog] = useState<{ kind: "new" | "import" | null; nonce: number }>({
+  const [dialog, setDialog] = useState<{
+    kind: "new" | "import" | "playlist" | null;
+    nonce: number;
+  }>({
     kind: null,
     nonce: 0,
   });
@@ -74,7 +139,7 @@ export function ListsPage() {
     };
   }, [version, retry]);
 
-  const show = (kind: "new" | "import") => {
+  const show = (kind: "new" | "import" | "playlist") => {
     setDialog((d) => ({ kind, nonce: d.nonce + 1 }));
   };
   const close = () => {
@@ -92,6 +157,13 @@ export function ListsPage() {
         }}
       >
         Import from web page
+      </Button>
+      <Button
+        onClick={() => {
+          show("playlist");
+        }}
+      >
+        Import Spotify playlist
       </Button>
       <Button
         variant="primary"
@@ -130,11 +202,7 @@ export function ListsPage() {
             description="Make a list of albums to work through, or import a ranked list such as Pitchfork’s 100 best indie rock albums from its web page."
           />
         ) : (
-          <ul className="lists-grid" aria-label="Lists">
-            {load.lists.map((list) => (
-              <ListCard key={list.id} list={list} from={location.pathname} />
-            ))}
-          </ul>
+          <ListGroups lists={load.lists} from={location.pathname} />
         ))}
       <NameListDialog
         key={`new-${String(dialog.nonce)}`}
@@ -149,6 +217,16 @@ export function ListsPage() {
       <ImportListDialog
         key={`import-${String(dialog.nonce)}`}
         open={dialog.kind === "import"}
+        onClose={close}
+        onImported={(id) => {
+          close();
+          open(id);
+        }}
+      />
+      <ImportListDialog
+        key={`playlist-${String(dialog.nonce)}`}
+        source="playlist"
+        open={dialog.kind === "playlist"}
         onClose={close}
         onImported={(id) => {
           close();

@@ -72,15 +72,29 @@
   border-top: 1px solid var(--border);
 }
 
+/* A list with tracks gives every row a left column for the eye. */
+.list-entries[data-leading] .list-entry {
+  grid-template-columns: 1.75rem 2.5rem minmax(0, 1fr) auto auto;
+}
+
 @media (max-width: 45rem) {
   .list-entry {
     grid-template-columns: 2rem minmax(0, 1fr);
   }
 
+  .list-entries[data-leading] .list-entry {
+    grid-template-columns: 1.75rem 2rem minmax(0, 1fr);
+  }
+
   .list-entry-status,
   .list-entry-actions {
-    grid-column: 2;
+    grid-column: 2 / -1;
   }
+}
+
+.list-entry-lead {
+  display: grid;
+  place-items: center;
 }
 
 .list-entry-rank {
@@ -156,4 +170,46 @@ a.list-entry-title {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+}
+
+.lists-section {
+  margin-top: var(--space-6);
+}
+
+.lists-section-title {
+  margin: 0 0 var(--space-3);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+}
+
+.lists-section-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.lists-section-toggle:hover {
+  background: var(--surface-hover);
+}
+
+.lists-section-chevron {
+  width: 1rem;
+  color: var(--text-muted);
+}
+
+.list-cover {
+  width: min(14rem, 100%);
+  margin-bottom: var(--space-4);
+}
+
+.list-mark-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-text);
 }

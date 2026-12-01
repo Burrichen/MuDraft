@@ -1,14 +1,17 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   addEntryToListenList,
   addListEntries,
   addUnlistenedToListenList,
   createList,
+  fetchListCover,
   getList,
   linkListEntry,
   listLists,
+  markListEntry,
   previewListImport,
+  previewPlaylistCsv,
   reviewMissingOnMusicBrainz,
   type ListDetail,
 } from "../../services/lists";
@@ -19,14 +22,17 @@ vi.mock("../../services/lists", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/lists")>()),
   listLists: vi.fn(),
   getList: vi.fn(),
+  fetchListCover: vi.fn(() => Promise.resolve(null)),
   createList: vi.fn(() => Promise.resolve("0190f5c3-0000-7000-8000-0000000000aa")),
   addListEntries: vi.fn(() => Promise.resolve({ added: 1, duplicates: 0 })),
   addEntryToListenList: vi.fn(() => Promise.resolve({ added: 1, needsMatch: 0 })),
   addUnlistenedToListenList: vi.fn(() => Promise.resolve({ added: 1, needsMatch: 1 })),
   linkListEntry: vi.fn(() => Promise.resolve()),
+  markListEntry: vi.fn(() => Promise.resolve()),
   reviewMissingOnMusicBrainz: vi.fn(() => Promise.resolve()),
   removeListEntry: vi.fn(() => Promise.resolve()),
   previewListImport: vi.fn(),
+  previewPlaylistCsv: vi.fn(),
 }));
 vi.mock("../../services/metadata", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/metadata")>()),
@@ -45,6 +51,7 @@ function at<T>(items: readonly T[], i: number): NonNullable<T> {
 }
 
 const LIST = "0190f5c3-0000-7000-8000-000000000001";
+const COVER = "https://media2.ntslive.co.uk/resize/800x800/cover.jpeg";
 const ALBUM = "0190f5c3-0000-7000-8000-000000000002";
 
 function detail(overrides: Partial<ListDetail> = {}): ListDetail {
@@ -52,7 +59,8 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
     id: LIST,
     name: "100 Best Indie Rock Albums",
     sourceUrl: "https://pitchfork.com/story/the-100-best/",
-    progress: { total: 4, listened: 1, onListenList: 1 },
+    progress: { total: 4, listened: 1, onListenList: 1, tracks: 0 },
+    hasCover: false,
     entries: [
       {
         id: "e1",
@@ -60,7 +68,9 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         artistName: "Pavement",
         title: "Crooked Rain, Crooked Rain",
         year: 1994,
+        kind: "album",
         status: "listened",
+        marked: false,
         albumId: ALBUM,
       },
       {
@@ -69,7 +79,9 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         artistName: "Liz Phair",
         title: "Exile in Guyville",
         year: 1993,
+        kind: "album",
         status: "listen_list",
+        marked: false,
         albumId: null,
       },
       {
@@ -78,7 +90,9 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         artistName: "Sonic Youth",
         title: "Daydream Nation",
         year: 1988,
+        kind: "album",
         status: "in_library",
+        marked: false,
         albumId: null,
       },
       {
@@ -87,7 +101,9 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         artistName: "Slint",
         title: "Spiderland",
         year: null,
+        kind: "album",
         status: "missing",
+        marked: false,
         albumId: null,
       },
     ],
@@ -102,7 +118,7 @@ describe("Lists", () => {
         id: LIST,
         name: "100 Best Indie Rock Albums",
         sourceUrl: "https://www.pitchfork.com/story/the-100-best/",
-        progress: { total: 100, listened: 37, onListenList: 12 },
+        progress: { total: 100, listened: 37, onListenList: 12, tracks: 0 },
       },
     ]);
     renderApp("/lists");
@@ -117,7 +133,7 @@ describe("Lists", () => {
   it("explains an empty page and creates a list by name", async () => {
     vi.mocked(listLists).mockResolvedValue([]);
     vi.mocked(getList).mockResolvedValue(
-      detail({ entries: [], progress: { total: 0, listened: 0, onListenList: 0 } }),
+      detail({ entries: [], progress: { total: 0, listened: 0, onListenList: 0, tracks: 0 } }),
     );
     renderApp("/lists");
     expect(await screen.findByText("No lists yet")).toBeInTheDocument();
@@ -278,7 +294,7 @@ describe("Lists", () => {
     vi.mocked(getList).mockResolvedValue(
       detail({
         entries: detail().entries.slice(0, 2),
-        progress: { total: 2, listened: 1, onListenList: 1 },
+        progress: { total: 2, listened: 1, onListenList: 1, tracks: 0 },
       }),
     );
     renderApp(`/lists/${LIST}`);
@@ -309,9 +325,23 @@ describe("Lists", () => {
     vi.mocked(previewListImport).mockResolvedValue({
       name: "The 100 Best Indie Rock Albums of All Time",
       sourceUrl: "https://pitchfork.com/story/the-100-best/",
+      imageUrl: null,
+      summary: null,
       entries: [
-        { artistName: "Pavement", title: "Crooked Rain, Crooked Rain", year: 1994, position: 1 },
-        { artistName: "Liz Phair", title: "Exile in Guyville", year: 1993, position: 2 },
+        {
+          artistName: "Pavement",
+          title: "Crooked Rain, Crooked Rain",
+          year: 1994,
+          position: 1,
+          kind: "album",
+        },
+        {
+          artistName: "Liz Phair",
+          title: "Exile in Guyville",
+          year: 1993,
+          position: 2,
+          kind: "album",
+        },
       ],
     });
     renderApp("/lists");
@@ -337,6 +367,7 @@ describe("Lists", () => {
       expect.arrayContaining([
         expect.objectContaining({ title: "Exile in Guyville", position: 2 }),
       ]),
+      null,
     );
   });
 
@@ -353,5 +384,237 @@ describe("Lists", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Read page" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("isn’t supported");
     expect(createList).not.toHaveBeenCalled();
+  });
+
+  it("reads a Spotify playlist CSV, shows the grouping, and only then creates the list", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail());
+    vi.mocked(previewPlaylistCsv).mockResolvedValue({
+      name: "road trip",
+      sourceUrl: null,
+      imageUrl: null,
+      summary: "Grouped 3 tracks into 2 albums.",
+      entries: [
+        { artistName: "Pavement", title: "Crooked Rain", year: 1994, position: 1, kind: "album" },
+        { artistName: "Doves", title: "Rapture", year: 2020, position: 2, kind: "album" },
+      ],
+    });
+    renderApp("/lists");
+    await userEvent.click(await screen.findByRole("button", { name: "Import Spotify playlist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import a Spotify playlist" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
+    expect(await within(dialog).findByText("Found 2 albums.")).toBeInTheDocument();
+    expect(within(dialog).getByText("Grouped 3 tracks into 2 albums.")).toBeInTheDocument();
+    expect(createList).not.toHaveBeenCalled();
+    expect(within(dialog).getByLabelText("List name")).toHaveValue("road trip");
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create list with 2 albums" }),
+    );
+    expect(createList).toHaveBeenCalledWith(
+      "road trip",
+      null,
+      expect.arrayContaining([expect.objectContaining({ title: "Rapture", position: 2 })]),
+      null,
+    );
+  });
+
+  it("does nothing when the playlist file dialog is cancelled", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(previewPlaylistCsv).mockResolvedValue(null);
+    renderApp("/lists");
+    await userEvent.click(await screen.findByRole("button", { name: "Import Spotify playlist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import a Spotify playlist" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
+    expect(previewPlaylistCsv).toHaveBeenCalledTimes(1);
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Choose CSV file" })).toBeInTheDocument();
+    expect(createList).not.toHaveBeenCalled();
+  });
+
+  it("reports a CSV that isn't a playlist export and saves nothing", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    const { NativeError } = await import("../../transport/native");
+    vi.mocked(previewPlaylistCsv).mockRejectedValue(
+      new NativeError("validation", "This doesn’t look like a Spotify playlist export."),
+    );
+    renderApp("/lists");
+    await userEvent.click(await screen.findByRole("button", { name: "Import Spotify playlist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import a Spotify playlist" });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Spotify playlist export");
+    expect(createList).not.toHaveBeenCalled();
+  });
+
+  it("adds a playlist's albums to an existing list, skipping ones it has", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail());
+    vi.mocked(addListEntries).mockResolvedValue({ added: 1, duplicates: 1 });
+    vi.mocked(previewPlaylistCsv).mockResolvedValue({
+      name: "road trip",
+      sourceUrl: null,
+      imageUrl: null,
+      summary: null,
+      entries: [
+        { artistName: "Pavement", title: "Crooked Rain", year: 1994, position: 1, kind: "album" },
+        { artistName: "Doves", title: "Rapture", year: 2020, position: 2, kind: "album" },
+      ],
+    });
+    renderApp(`/lists/${LIST}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Import Spotify playlist" }));
+    const dialog = await screen.findByRole("dialog", { name: /Import albums into/ });
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
+    await userEvent.click(await within(dialog).findByRole("button", { name: "Add 2 albums" }));
+    expect(addListEntries).toHaveBeenCalledWith(LIST, [
+      { artistName: "Pavement", title: "Crooked Rain", year: 1994, kind: "album" },
+      { artistName: "Doves", title: "Rapture", year: 2020, kind: "album" },
+    ]);
+    expect(await screen.findByText(/1 already in this list/)).toBeInTheDocument();
+  });
+  it("puts lists imported from NTS in their own collapsible section", async () => {
+    const summary = (id: string, name: string, sourceUrl: string | null, tracks: number) => ({
+      id,
+      name,
+      sourceUrl,
+      progress: { total: tracks > 0 ? tracks : 10, listened: 0, onListenList: 0, tracks },
+    });
+    vi.mocked(listLists).mockResolvedValue([
+      summary("a", "Pitchfork ranking", "https://pitchfork.com/story/x/", 0),
+      summary("b", "100 Elements — 2026-10-09", "https://www.nts.live/shows/s/episodes/e", 34),
+      summary("c", "Hand made", null, 0),
+      // Only the real NTS host counts, not a lookalike.
+      summary("d", "Lookalike", "https://nts.live.example.com/x", 0),
+    ]);
+    renderApp("/lists");
+    const toggle = await screen.findByRole("button", { name: /^NTS/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const nts = screen.getByRole("list", { name: "NTS" });
+    const card = within(nts).getByRole("link", { name: /100 Elements/ });
+    expect(within(card).getByText("34 tracks · from nts.live")).toBeInTheDocument();
+    expect(within(card).getByRole("progressbar")).toHaveAttribute("aria-valuemax", "34");
+    // The other lists stay in the main grid.
+    const main = screen.getByRole("list", { name: "Lists" });
+    expect(within(main).getAllByRole("link")).toHaveLength(3);
+    expect(within(main).getByRole("link", { name: /Lookalike/ })).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("link", { name: /100 Elements/ })).not.toBeInTheDocument();
+    await userEvent.click(toggle);
+    expect(screen.getByRole("link", { name: /100 Elements/ })).toBeInTheDocument();
+  });
+
+  it("reads an NTS episode as tracks and saves them as track entries", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail());
+    const url = "https://www.nts.live/shows/s/episodes/e";
+    vi.mocked(previewListImport).mockResolvedValue({
+      name: "Show — 2026-10-09",
+      sourceUrl: url,
+      imageUrl: COVER,
+      summary: "2 tracks without a known artist were skipped.",
+      entries: [
+        { artistName: "Biggavell", title: "So Hard", year: null, position: 1, kind: "track" },
+        { artistName: "Aphex Twin", title: "Xtal", year: null, position: 2, kind: "track" },
+      ],
+    });
+    renderApp("/lists");
+    await userEvent.click(await screen.findByRole("button", { name: "Import from web page" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import a list from a web page" });
+    await userEvent.type(within(dialog).getByLabelText("Web address"), url);
+    await userEvent.click(within(dialog).getByRole("button", { name: "Read page" }));
+    expect(await within(dialog).findByText(/Found 2 tracks/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/without a known artist/)).toBeInTheDocument();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Create list with 2 tracks" }),
+    );
+    expect(createList).toHaveBeenCalledWith(
+      "Show — 2026-10-09",
+      url,
+      expect.arrayContaining([expect.objectContaining({ title: "Xtal", kind: "track" })]),
+      COVER,
+    );
+  });
+
+  it("puts an eye on the left of each track to mark it listened, and counts it", async () => {
+    const track = (id: string, position: number, title: string, marked: boolean) => ({
+      id,
+      position,
+      artistName: "Biggavell",
+      title,
+      year: null,
+      kind: "track" as const,
+      status: marked ? ("listened" as const) : ("track" as const),
+      marked,
+      albumId: null,
+    });
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(
+      detail({
+        name: "Show — 2026-10-09",
+        sourceUrl: "https://www.nts.live/shows/s/episodes/e",
+        progress: { total: 2, listened: 1, onListenList: 0, tracks: 2 },
+        entries: [track("t1", 1, "So Hard", false), track("t2", 2, "Easy Does It", true)],
+      }),
+    );
+
+    renderApp(`/lists/${LIST}`);
+    expect(await screen.findByText("2 tracks · from nts.live")).toBeInTheDocument();
+    // Progress counts the marked tracks.
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "1");
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuemax", "2");
+
+    const row = at([screen.getByText("So Hard").closest("li")], 0);
+    // The eye is the first thing in the row, before the number.
+    const eye = within(row).getByRole("button", { name: "Listened to: So Hard" });
+    expect(eye).toHaveAttribute("aria-pressed", "false");
+    expect(row.firstElementChild).toContainElement(eye);
+    expect(within(row).getByText("Not listened")).toBeInTheDocument();
+    await userEvent.click(eye);
+    expect(markListEntry).toHaveBeenCalledWith("t1", true);
+
+    // A marked track shows its eye pressed, and clicking it takes the mark away.
+    const marked = at([screen.getByText("Easy Does It").closest("li")], 0);
+    const pressed = within(marked).getByRole("button", { name: "Listened to: Easy Does It" });
+    expect(pressed).toHaveAttribute("aria-pressed", "true");
+    expect(within(marked).getByText("Listened")).toBeInTheDocument();
+    await userEvent.click(pressed);
+    expect(markListEntry).toHaveBeenCalledWith("t2", false);
+
+    // Tracks have no album to add, and there is no album search for them.
+    for (const li of [row, marked]) {
+      expect(within(li).queryByRole("button", { name: /Add/ })).not.toBeInTheDocument();
+    }
+    expect(searchAlbums).not.toHaveBeenCalled();
+  });
+
+  it("shows the episode's cover on a list that has one, and nothing when it can't be had", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail({ hasCover: true }));
+    vi.mocked(fetchListCover).mockResolvedValueOnce("artwork://localhost/list%2Fabc?v=1");
+    const { unmount } = renderApp(`/lists/${LIST}`);
+    await waitFor(() => {
+      expect(document.querySelector("img.artwork-image")).toHaveAttribute(
+        "src",
+        "artwork://localhost/list%2Fabc?v=1",
+      );
+    });
+    expect(fetchListCover).toHaveBeenCalledWith(LIST, expect.any(AbortSignal));
+    unmount();
+
+    // Downloads off or offline: no cover and no error.
+    vi.mocked(fetchListCover).mockRejectedValueOnce(new Error("artwork downloads are turned off"));
+    renderApp(`/lists/${LIST}`);
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(document.querySelector("img.artwork-image")).toBeNull();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("doesn't ask for a cover when the list has none", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail());
+    vi.mocked(fetchListCover).mockClear();
+    renderApp(`/lists/${LIST}`);
+    expect(await screen.findByRole("heading", { level: 1 })).toBeInTheDocument();
+    expect(fetchListCover).not.toHaveBeenCalled();
   });
 });
