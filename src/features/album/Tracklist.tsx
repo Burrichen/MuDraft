@@ -1,5 +1,5 @@
 import { Icon } from "../../components/Icon";
-import { RatingInput } from "../../components/Rating";
+import { RatingField } from "../../components/RatingField";
 import { formatDuration, type AlbumDetail } from "../../services/album";
 import { runtimeText } from "./runtime";
 
@@ -76,7 +76,7 @@ export function Tracklist({
                       >
                         <span aria-hidden="true">{t.favourite ? "♥" : "♡"}</span>
                       </button>
-                      <RatingInput
+                      <RatingField
                         compact
                         label={`Rating for ${t.title}`}
                         value={t.rating}

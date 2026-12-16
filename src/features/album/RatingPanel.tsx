@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { Button } from "../../components/Button";
-import { RatingDisplay, RatingInput } from "../../components/Rating";
+import { RatingDisplay } from "../../components/Rating";
+import { RatingField } from "../../components/RatingField";
 import type { AlbumDetail } from "../../services/album";
 import { describeRating, setAlbumRating, setReview } from "../../services/ratings";
 
@@ -35,7 +36,7 @@ export function RatingPanel({
         <RatingDisplay value={r.effective} />
         <span>{describeRating(r)}</span>
       </div>
-      <RatingInput
+      <RatingField
         label="Your album rating"
         value={r.explicit}
         onChange={(v) => {

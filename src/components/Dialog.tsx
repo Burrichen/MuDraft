@@ -8,7 +8,8 @@ interface Props {
   children: ReactNode;
   /** Footer buttons; the dialog does not add its own confirm action. */
   actions?: ReactNode;
-  size?: "normal" | "wide";
+  /** "sheet" rises from the bottom edge on a phone and is an ordinary dialog elsewhere. */
+  size?: "normal" | "wide" | "sheet";
 }
 
 /**
@@ -43,6 +44,10 @@ export function Dialog({ open, title, onClose, children, actions, size = "normal
       className="dialog"
       data-size={size}
       aria-labelledby={titleId}
+      onClick={(e) => {
+        // A tap on the dimmed area (the dialog element itself) closes a sheet.
+        if (size === "sheet" && e.target === ref.current) onClose();
+      }}
       onCancel={(e) => {
         e.preventDefault();
         onClose();

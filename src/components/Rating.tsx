@@ -1,10 +1,11 @@
 import { useId, type KeyboardEvent } from "react";
 
 import { formatRating, type HalfStars } from "./ratingFormat";
+import { fillOf } from "./ratingStars";
 
 const STAR_PATH = "M12 2.5l2.9 6.1 6.6.8-4.9 4.6 1.3 6.6L12 17.3l-5.9 3.3 1.3-6.6-4.9-4.6 6.6-.8z";
 
-function Star({ fill }: { fill: 0 | 0.5 | 1 }) {
+export function Star({ fill }: { fill: 0 | 0.5 | 1 }) {
   return (
     <span className="star" data-fill={fill} aria-hidden="true">
       <svg viewBox="0 0 24 24" className="star-empty">
@@ -17,18 +18,12 @@ function Star({ fill }: { fill: 0 | 0.5 | 1 }) {
   );
 }
 
-function fillFor(value: HalfStars, index: number): 0 | 0.5 | 1 {
-  if (value === null) return 0;
-  const remaining = value - index * 2;
-  return remaining >= 2 ? 1 : remaining === 1 ? 0.5 : 0;
-}
-
 export function RatingDisplay({ value }: { value: HalfStars }) {
   return (
     <span className="rating-display" data-unrated={value === null}>
       <span className="stars" aria-hidden="true">
         {[0, 1, 2, 3, 4].map((i) => (
-          <Star key={i} fill={fillFor(value, i)} />
+          <Star key={i} fill={fillOf(value, i)} />
         ))}
       </span>
       <span className="visually-hidden">{formatRating(value)}</span>
@@ -124,7 +119,7 @@ export function RatingInput({
         >
           {[0, 1, 2, 3, 4].map((i) => (
             <span key={i} className="rating-star-hit">
-              <Star fill={fillFor(value, i)} />
+              <Star fill={fillOf(value, i)} />
               <span
                 className="rating-half rating-half-left"
                 data-testid={`rating-half-${String(i * 2 + 1)}`}

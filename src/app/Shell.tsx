@@ -10,19 +10,18 @@ import { UpdateProvider } from "./UpdateProvider";
 import { BOTTOM_NAV_ITEMS, isUnderMore, MORE_PATH, NAV_ITEMS } from "./navigation";
 import { usePreferences } from "./preferencesContext";
 import { useMediaQuery } from "./useMediaQuery";
+import { useIsMobile } from "./useIsMobile";
 import "./shell.css";
+import "./mobile.css";
 
 /** Below this width (including high zoom) the sidebar is always the compact rail. */
 export const NARROW_QUERY = "(max-width: 45rem)";
-
-/** Portrait phones swap the sidebar for a bottom bar. Landscape and tablets keep the rail. */
-export const MOBILE_QUERY = "(max-width: 45rem) and (orientation: portrait)";
 
 export function Shell() {
   const { prefs, update, problem, dismissProblem } = usePreferences();
   const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_QUERY);
-  const mobile = useMediaQuery(MOBILE_QUERY);
+  const mobile = useIsMobile();
   const health = useHealth();
   const compact = narrow || prefs.sidebarCollapsed;
   const mainRef = useRef<HTMLElement>(null);

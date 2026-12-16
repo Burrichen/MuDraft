@@ -6,10 +6,11 @@
 - **Update 1 — Lists** (§11), 1.5.0 (published): schema v17, Pitchfork importer, reviewed MusicBrainz matches, lists in export and sync.
 - **Android APK** (`docs/ANDROID.md`), merged: no Stats, Lists included.
 - **Mobile overhaul, step 1** (branch `feat/mobile-overhaul`, from main): portrait phones (≤45rem) get a bottom bar (Listen List, Next Up, Collection, Lists, More) instead of the sidebar; `/more` holds Settings (and Stats on desktop) and the storage status. Liked is out of scope.
+- **Mobile P1** (same branch): phone-only (portrait, ≤45rem, touch) compact rows, two-column grid, search + Filters sheet, ⋮ action sheet, touch rating sheet (`RatingField`). Desktop unchanged.
 
 ## Checks run
 
-- Mobile step 1: typecheck, eslint, 284 web tests. Earlier: Rust and release checks passed.
+- Mobile step 1: typecheck, eslint, 292 web tests. Earlier: Rust and release checks passed.
 - Not run: mobile screenshots, native E2E, macOS by hand, APK on a phone.
 
 ## Notes
@@ -24,4 +25,4 @@
 
 ## Next step
 
-Mobile step 2: compact album rows, filter sheet, row menu; then album page, Next Up, Lists, Settings.
+Look at the phone UI on a device or emulator, then album page, Next Up, Lists, Settings.

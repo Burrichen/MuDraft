@@ -1,12 +1,15 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router";
 import { usePreferences } from "../app/preferencesContext";
+import { useIsMobile } from "../app/useIsMobile";
+import { useMobileLayout } from "../app/useMobileLayout";
 import { useDebounced } from "../app/useDebounced";
 import { AlbumCollection, type AlbumSummary } from "../components/AlbumCard";
 import { Button } from "../components/Button";
 import { Dialog } from "../components/Dialog";
 import { FilterBubble, LayoutToggle } from "../components/Filters";
 import { PageHeader } from "../components/PageHeader";
+import { RatingSheet } from "../components/RatingSheet";
 import { Popover } from "../components/Popover";
 import { EmptyState, ErrorState, LoadingState } from "../components/States";
 import {
@@ -21,6 +24,7 @@ import {
 import { useLibraryVersion } from "../services/libraryEvents";
 import { artworkPreference, fetchArtworkMany } from "../services/album";
 import { addManualAlbum, importRelease } from "../services/metadata";
+import { setAlbumRating } from "../services/ratings";
 import { type Logged, undoLog } from "../services/listening";
 import { toSummary } from "./albumSummary";
 import { UndoBanner } from "../components/UndoBanner";
@@ -29,6 +33,8 @@ import { loggedMessage } from "./listening/loggedMessage";
 import { MatchDialog, type MatchChoice } from "./match/MatchDialog";
 import { useMakeNextUp } from "./next-up/useMakeNextUp";
 import { TagPicker } from "./tags/TagPicker";
+import { AlbumActionSheet, AlbumMenuButton, type AlbumAction } from "./library/AlbumActionSheet";
+import { MobileLibraryControls, type TagState } from "./library/MobileLibraryControls";
 
 /** Cards rendered at a time; large libraries grow on request instead of all at once. */
 const PAGE = 120;
@@ -165,6 +171,25 @@ export function LibraryView({
       }
     });
   };
+  const tagState = (id: string): TagState =>
+    tagIds.includes(id) ? "has" : notTagIds.includes(id) ? "not" : "any";
+  /** The phone's filter sheet sets a tag's state directly instead of cycling it. */
+  const setTagState = (id: string, state: TagState) => {
+    updateParams((p) => {
+      putList(
+        p,
+        "tag",
+        tagIds.filter((t) => t !== id),
+      );
+      putList(
+        p,
+        "notTag",
+        notTagIds.filter((t) => t !== id),
+      );
+      if (state === "has") p.append("tag", id);
+      if (state === "not") p.append("notTag", id);
+    });
+  };
   const numberParam = (key: string) => {
     const v = Number(params.get(key));
     return params.has(key) && Number.isInteger(v) ? v : undefined;
@@ -209,6 +234,10 @@ export function LibraryView({
   const [listening, setListening] = useState<ListItem | null>(null);
   const [undo, setUndo] = useState<Logged | null>(null);
   const makeNextUp = useMakeNextUp();
+  const mobile = useIsMobile();
+  const [mobileLayout, setMobileLayout] = useMobileLayout();
+  const [menuAlbum, setMenuAlbum] = useState<AlbumSummary | null>(null);
+  const [rating, setRating] = useState<ListItem | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -337,6 +366,92 @@ export function LibraryView({
     }
   };
 
+  const selectionFor = (album: AlbumSummary) => ({
+    checked: selected.has(album.albumId),
+    onChange: (checked: boolean) => {
+      const next = new Set(selected);
+      if (checked) next.add(album.albumId);
+      else next.delete(album.albumId);
+      setSelected(next);
+    },
+  });
+  const itemFor = (album: AlbumSummary) =>
+    items.find((i) => i.albumId === album.albumId && i.editionId === album.editionId);
+
+  /** What the sheet offers depends on where the album is and whether it has an edition. */
+  const actionsFor = (album: AlbumSummary): AlbumAction[] => {
+    const item = itemFor(album);
+    return [
+      ...(isListen && item
+        ? [
+            {
+              key: "listened",
+              label: "Mark listened",
+              onSelect: () => {
+                setListening(item);
+              },
+            },
+          ]
+        : []),
+      ...(item
+        ? [
+            {
+              key: "rate",
+              label: "Rate album",
+              onSelect: () => {
+                setRating(item);
+              },
+            },
+          ]
+        : []),
+      ...(isListen && album.editionId
+        ? [
+            {
+              key: "next-up",
+              label: "Add to Next Up",
+              onSelect: () => {
+                if (album.editionId) makeNextUp.start(album.editionId, album.title);
+              },
+            },
+          ]
+        : []),
+      {
+        key: "tags",
+        label: "Manage tags",
+        onSelect: () => {
+          setPicker({ albumIds: [album.albumId], label: `Tags for ${album.title}` });
+        },
+      },
+      {
+        key: "remove",
+        label: `Remove from ${listName}`,
+        danger: true,
+        onSelect: () => {
+          setRemoving({ albumIds: [album.albumId], label: `“${album.title}”` });
+        },
+      },
+    ];
+  };
+
+  const phoneExtras = (album: AlbumSummary) =>
+    selecting
+      ? { selection: selectionFor(album) }
+      : {
+          menu: (
+            <AlbumMenuButton
+              title={album.title}
+              expanded={menuAlbum?.albumId === album.albumId}
+              onOpen={() => {
+                setMenuAlbum(album);
+              }}
+            />
+          ),
+          onRate: () => {
+            const item = itemFor(album);
+            if (item) setRating(item);
+          },
+        };
+
   const cardExtras = (album: AlbumSummary) => ({
     genreAction: (
       <button
@@ -413,6 +528,28 @@ export function LibraryView({
       : {}),
   });
 
+  const layout = mobile ? (mobileLayout === "compact" ? "compact" : "grid") : prefs.albumLayout;
+  const filterCount = genres.length + tagIds.length + notTagIds.length + drillChips.length;
+  const chips = [
+    ...genres.map((g) => ({ key: `g:${g}`, label: g })),
+    ...tagIds.map((id) => ({
+      key: `t:${id}`,
+      label: data?.tags.find((t) => t.id === id)?.name ?? "Removed tag",
+    })),
+    ...notTagIds.map((id) => ({
+      key: `n:${id}`,
+      label: `Not ${data?.tags.find((t) => t.id === id)?.name ?? "removed tag"}`,
+    })),
+    ...drillChips.map((c) => ({ key: `d:${c.key}`, label: c.label })),
+  ];
+  /** Removes one active-filter chip; keys are `kind:value` as built above. */
+  const removeChip = (key: string) => {
+    const value = key.slice(2);
+    if (key.startsWith("g:")) setGenres(genres.filter((g) => g !== value));
+    else if (key.startsWith("d:")) clearDrill(value);
+    else setTagState(value, "any");
+  };
+
   const emptyList = (
     <EmptyState
       title={emptyTitle}
@@ -465,7 +602,7 @@ export function LibraryView({
     <section>
       <PageHeader
         title={title}
-        description={description}
+        {...(mobile ? {} : { description })}
         actions={
           <>
             {isListen && (
@@ -512,130 +649,165 @@ export function LibraryView({
 
       {data && data.total > 0 && (
         <div className="library-controls">
-          <div className="toolbar">
-            <div className="library-search">
-              <label htmlFor={ids.search} className="visually-hidden">
-                Search {title}
-              </label>
-              <input
-                id={ids.search}
-                type="search"
-                className="tag-picker-input"
-                placeholder={`Search ${title} by album or artist`}
-                value={searchInput}
-                onChange={(e) => {
-                  setSearchInput(e.target.value);
-                }}
-              />
-            </div>
-            <div className="library-sort">
-              <label htmlFor={ids.sort} className="filter-group-label">
-                Sort
-              </label>
-              <select
-                id={ids.sort}
-                className="import-select"
-                value={sort}
-                onChange={(e) => {
-                  setSort(e.target.value as SortOrder);
-                }}
-              >
-                {SORTS.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <LayoutToggle
-              value={prefs.albumLayout}
-              onChange={(albumLayout) => {
-                update({ albumLayout });
-              }}
-            />
-            <FilterBubble
-              label={selecting ? "Done selecting" : "Select"}
-              pressed={selecting}
-              onToggle={() => {
+          {mobile ? (
+            <MobileLibraryControls
+              title={title}
+              searchInput={searchInput}
+              onSearch={setSearchInput}
+              sort={sort}
+              sorts={SORTS}
+              onSort={setSort}
+              layout={mobileLayout}
+              onLayout={setMobileLayout}
+              selecting={selecting}
+              onToggleSelecting={() => {
                 setSelecting(!selecting);
                 setSelected(new Set());
               }}
+              genres={data.genres}
+              selectedGenres={genres}
+              onToggleGenre={(name) => {
+                setGenres(toggle(genres, name));
+              }}
+              tags={data.tags}
+              tagState={tagState}
+              onTagState={setTagState}
+              chips={chips}
+              onRemoveChip={removeChip}
+              filterCount={filterCount}
+              filtering={filtering}
+              matching={items.length}
+              total={data.total}
+              onClear={clearFilters}
             />
-          </div>
-          {data.genres.length > 0 && (
-            <div className="filter-group" role="group" aria-labelledby={ids.genres}>
-              <span id={ids.genres} className="filter-group-label">
-                Genres
-              </span>
-              <div className="filter-bubbles">
-                {data.genres.map((g) => (
-                  <FilterBubble
-                    key={g.name}
-                    label={g.name}
-                    count={g.count}
-                    pressed={genres.includes(g.name)}
-                    onToggle={() => {
-                      setGenres(toggle(genres, g.name));
+          ) : (
+            <>
+              <div className="toolbar">
+                <div className="library-search">
+                  <label htmlFor={ids.search} className="visually-hidden">
+                    Search {title}
+                  </label>
+                  <input
+                    id={ids.search}
+                    type="search"
+                    className="tag-picker-input"
+                    placeholder={`Search ${title} by album or artist`}
+                    value={searchInput}
+                    onChange={(e) => {
+                      setSearchInput(e.target.value);
                     }}
                   />
-                ))}
-              </div>
-            </div>
-          )}
-          {data.tags.length > 0 && (
-            <div className="filter-group" role="group" aria-labelledby={ids.tags}>
-              <span id={ids.tags} className="filter-group-label">
-                Tags
-              </span>
-              <div className="filter-bubbles">
-                {data.tags.map((t) => (
-                  <FilterBubble
-                    key={t.id}
-                    label={t.name}
-                    count={t.count}
-                    pressed={tagIds.includes(t.id)}
-                    excluded={notTagIds.includes(t.id)}
-                    onToggle={() => {
-                      cycleTag(t.id);
+                </div>
+                <div className="library-sort">
+                  <label htmlFor={ids.sort} className="filter-group-label">
+                    Sort
+                  </label>
+                  <select
+                    id={ids.sort}
+                    className="import-select"
+                    value={sort}
+                    onChange={(e) => {
+                      setSort(e.target.value as SortOrder);
                     }}
-                  />
-                ))}
+                  >
+                    {SORTS.map((s) => (
+                      <option key={s.value} value={s.value}>
+                        {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <LayoutToggle
+                  value={prefs.albumLayout}
+                  onChange={(albumLayout) => {
+                    update({ albumLayout });
+                  }}
+                />
+                <FilterBubble
+                  label={selecting ? "Done selecting" : "Select"}
+                  pressed={selecting}
+                  onToggle={() => {
+                    setSelecting(!selecting);
+                    setSelected(new Set());
+                  }}
+                />
               </div>
-              <span className="setting-hint">
-                Click a tag again to hide albums that have it (red), and once more to clear it.
-              </span>
-            </div>
+              {data.genres.length > 0 && (
+                <div className="filter-group" role="group" aria-labelledby={ids.genres}>
+                  <span id={ids.genres} className="filter-group-label">
+                    Genres
+                  </span>
+                  <div className="filter-bubbles">
+                    {data.genres.map((g) => (
+                      <FilterBubble
+                        key={g.name}
+                        label={g.name}
+                        count={g.count}
+                        pressed={genres.includes(g.name)}
+                        onToggle={() => {
+                          setGenres(toggle(genres, g.name));
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {data.tags.length > 0 && (
+                <div className="filter-group" role="group" aria-labelledby={ids.tags}>
+                  <span id={ids.tags} className="filter-group-label">
+                    Tags
+                  </span>
+                  <div className="filter-bubbles">
+                    {data.tags.map((t) => (
+                      <FilterBubble
+                        key={t.id}
+                        label={t.name}
+                        count={t.count}
+                        pressed={tagIds.includes(t.id)}
+                        excluded={notTagIds.includes(t.id)}
+                        onToggle={() => {
+                          cycleTag(t.id);
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <span className="setting-hint">
+                    Click a tag again to hide albums that have it (red), and once more to clear it.
+                  </span>
+                </div>
+              )}
+              {drillChips.length > 0 && (
+                <div className="filter-group" role="group" aria-label="Showing only">
+                  <span className="filter-group-label">Showing only</span>
+                  <div className="filter-bubbles">
+                    {drillChips.map((c) => (
+                      <FilterBubble
+                        key={c.key}
+                        label={`${c.label} ×`}
+                        pressed
+                        onToggle={() => {
+                          clearDrill(c.key);
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              <p className="setting-hint" role="status">
+                {filtering
+                  ? `${String(items.length)} of ${String(data.total)} albums`
+                  : `${String(data.total)} album${data.total === 1 ? "" : "s"}`}
+                {filtering && (
+                  <>
+                    {" · "}
+                    <button type="button" className="link-button" onClick={clearFilters}>
+                      Clear filters
+                    </button>
+                  </>
+                )}
+              </p>
+            </>
           )}
-          {drillChips.length > 0 && (
-            <div className="filter-group" role="group" aria-label="Showing only">
-              <span className="filter-group-label">Showing only</span>
-              <div className="filter-bubbles">
-                {drillChips.map((c) => (
-                  <FilterBubble
-                    key={c.key}
-                    label={`${c.label} ×`}
-                    pressed
-                    onToggle={() => {
-                      clearDrill(c.key);
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-          )}
-          <p className="setting-hint" role="status">
-            {filtering
-              ? `${String(items.length)} of ${String(data.total)} albums`
-              : `${String(data.total)} album${data.total === 1 ? "" : "s"}`}
-            {filtering && (
-              <>
-                {" · "}
-                <button type="button" className="link-button" onClick={clearFilters}>
-                  Clear filters
-                </button>
-              </>
-            )}
-          </p>
           {selecting && (
             <div className="bulk-bar" role="region" aria-label="Selected albums">
               <span>{selectedIds.length} selected</span>
@@ -693,10 +865,11 @@ export function LibraryView({
       {data && (
         <AlbumCollection
           albums={items.slice(0, limit).map((i) => toSummary(i, source))}
-          layout={prefs.albumLayout}
+          layout={layout}
+          dense={mobile}
           label={title}
           empty={data.total === 0 ? emptyList : noMatches}
-          cardExtras={cardExtras}
+          cardExtras={mobile ? phoneExtras : cardExtras}
         />
       )}
       {items.length > limit && (
@@ -714,8 +887,66 @@ export function LibraryView({
         </div>
       )}
 
+      {mobile && (
+        <>
+          <Dialog
+            open={picker !== null}
+            title={picker?.label ?? "Tags"}
+            size="sheet"
+            onClose={() => {
+              setPicker(null);
+            }}
+          >
+            {picker && (
+              <TagPicker
+                key={picker.albumIds.join(",")}
+                albumIds={picker.albumIds}
+                assigned={assignedFor(picker.albumIds)}
+                onDone={() => {
+                  setPicker(null);
+                }}
+              />
+            )}
+          </Dialog>
+          <AlbumActionSheet
+            album={menuAlbum}
+            actions={menuAlbum ? actionsFor(menuAlbum) : []}
+            onClose={() => {
+              setMenuAlbum(null);
+            }}
+          />
+          <RatingSheet
+            open={rating !== null}
+            title={rating ? `Rate ${rating.title}` : "Rate"}
+            value={rating?.rating.explicit ?? null}
+            onChange={(v) => {
+              if (!rating) return;
+              setActionError(null);
+              setAlbumRating(rating.editionId, v).then(
+                () => {
+                  // The list reloads on change; keep the sheet showing the new value.
+                  setRating((r) =>
+                    r
+                      ? {
+                          ...r,
+                          rating: { ...r.rating, explicit: v, effective: v ?? r.rating.effective },
+                        }
+                      : r,
+                  );
+                },
+                (err: unknown) => {
+                  setActionError(errorInfo(err).message);
+                },
+              );
+            }}
+            onClose={() => {
+              setRating(null);
+            }}
+          />
+        </>
+      )}
       <Popover
-        open={picker !== null}
+        open={!mobile && picker !== null}
         label={picker?.label ?? "Tags"}
         anchorRef={pickerAnchor}
         onClose={() => {

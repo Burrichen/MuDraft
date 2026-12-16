@@ -1,0 +1,448 @@
+/* Portrait-phone layer. Everything is scoped to narrow widths, the phone shell, or markup only
+ * the phone renders, so the desktop layout is untouched. */
+
+/* Touch targets: buttons, inputs and selects reach 44px on the phone shell. */
+.shell[data-mobile="true"] {
+  --control-height: 2.75rem;
+}
+
+.shell[data-mobile="true"] .content-inner {
+  padding: var(--space-3) var(--space-4) var(--space-5);
+}
+
+.shell[data-mobile="true"] .page-header {
+  margin-bottom: var(--space-3);
+}
+
+/* ---------------------------------------------------------------- bottom sheet */
+
+@media (max-width: 45rem) {
+  .dialog[data-size="sheet"] {
+    width: 100%;
+    max-width: 100%;
+    max-height: 85dvh;
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+
+  .dialog[data-size="sheet"][open] {
+    animation: sheet-up var(--duration-slow) var(--ease);
+  }
+
+  .dialog[data-size="sheet"] .dialog-body {
+    color: var(--text);
+    padding: var(--space-3) var(--space-4) var(--space-4);
+  }
+
+  .dialog[data-size="sheet"] .dialog-header {
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  }
+
+  .dialog[data-size="sheet"] .dialog-actions {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .dialog[data-size="sheet"] .dialog-actions .button {
+    flex: 1;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dialog[data-size="sheet"][open] {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- compact rows */
+
+.album-collection[data-layout="compact"] {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+}
+
+.album-collection[data-layout="compact"] > li + li {
+  border-top: 1px solid var(--border);
+}
+
+.album-card[data-layout="compact"] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 4.5rem;
+  padding: var(--space-2) 0 var(--space-2) var(--space-1);
+  border-radius: 0;
+}
+
+.album-card[data-layout="compact"] .artwork[data-size="row"] {
+  width: 3.5rem;
+}
+
+.album-card[data-layout="compact"] .album-title {
+  font-size: 0.9375rem;
+}
+
+.album-meta-line,
+.album-status-line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--text-muted);
+}
+
+.album-meta-line {
+  white-space: nowrap;
+}
+
+.album-year {
+  flex: none;
+}
+
+.album-status {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+}
+
+.album-card[data-layout="compact"] .album-select {
+  position: static;
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  background: none;
+}
+
+.album-card[data-layout="compact"] .album-select input {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* Rating as text; the invisible ::after grows the tap area to 44px without growing the row. */
+.rating-chip {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--star);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.rating-chip[data-unrated] {
+  color: var(--text-muted);
+  font-weight: var(--weight-medium);
+}
+
+button.rating-chip {
+  cursor: pointer;
+}
+
+button.rating-chip::after {
+  position: absolute;
+  inset: -0.75rem -0.5rem;
+  content: "";
+}
+
+.album-menu-button {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.album-menu-button:active {
+  background: var(--surface-hover);
+}
+
+/* ---------------------------------------------------------------- two-column grid */
+
+@media (max-width: 45rem) {
+  .album-collection[data-layout="grid"][data-dense] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  .album-card[data-dense] {
+    padding: var(--space-1);
+  }
+}
+
+.album-dense-foot {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.75rem;
+  padding-left: var(--space-1);
+}
+
+.album-dense-foot .album-menu-button {
+  margin-right: calc(-1 * var(--space-1));
+}
+
+/* ---------------------------------------------------------------- search and filter bar */
+
+.m-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.m-search {
+  position: relative;
+}
+
+.m-search input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding-right: 2.75rem;
+}
+
+.m-search-clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 2.75rem;
+  height: 2.75rem;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-xl);
+  cursor: pointer;
+}
+
+.m-toolbar {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.m-toolbar .button {
+  flex: none;
+  padding: 0 var(--space-3);
+}
+
+.m-sort {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.75rem;
+}
+
+.m-chips {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+}
+
+.m-chips .filter-bubble {
+  flex: none;
+}
+
+.m-count {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.m-count .link-button {
+  min-height: 2.75rem;
+}
+
+/* ---------------------------------------------------------------- filter sheet */
+
+.filter-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.filter-sheet .filter-bubble {
+  min-height: 2.75rem;
+}
+
+.filter-sheet-title {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-md);
+}
+
+.tag-state-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tag-state-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: 3.25rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.tag-state-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag-state-choice {
+  display: flex;
+  flex: none;
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+}
+
+.tag-state-choice button {
+  min-width: 3.25rem;
+  min-height: 2.75rem;
+  padding: 0 var(--space-3);
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.tag-state-choice button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.tag-state-choice button[aria-pressed="true"][data-state="not"] {
+  background: var(--danger);
+  color: var(--on-accent);
+}
+
+/* ---------------------------------------------------------------- album action sheet */
+
+.action-sheet-sub {
+  margin: 0 0 var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.action-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.action-row {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: 0 var(--space-1);
+  border: none;
+  border-top: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.action-row[data-danger] {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- rating */
+
+.rating-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.rating-trigger .star {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+.rating-trigger[data-compact="true"] {
+  border: none;
+  background: none;
+}
+
+.rating-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+.rating-sheet-value {
+  margin: 0;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-semibold);
+}
+
+.rating-sheet-stars {
+  display: flex;
+  justify-content: center;
+}
+
+.rating-sheet-star {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.rating-sheet-star .star {
+  width: 2.5rem;
+  height: 2.5rem;
+}
+
+.rating-sheet-steps,
+.rating-sheet-extra {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.rating-sheet-steps .button {
+  min-width: 5.5rem;
+}
