@@ -6,6 +6,8 @@
 - **Update 1 — Lists** (spec §11), 1.5.0 (published, Latest; PR #8): Lists page, schema v17, native Pitchfork importer, status derived live, reviewed MusicBrainz matches (no duplicates), lists in export and sync; no edition chooser for one edition; delete extra editions.
 - **Android APK** (`docs/ANDROID.md`), merged from the `apk` branch: no Stats (Liked takes its slot), Lists included, document picker, Keystore token, bundled TLS roots (the list importer uses `net.rs`), update check opens the release APK. The Release workflow `android` job builds it when the `ANDROID_KEYSTORE_*` secrets exist.
 
+- **Mobile overhaul, step 1** (branch `feat/mobile-overhaul`, from main): portrait phones (≤45rem) get a bottom bar (Listen List, Next Up, Collection, Lists, More) instead of the sidebar; `/more` holds Settings (and Stats on desktop) and the storage status. Liked is out of scope.
+
 ## Checks run
 
 - Lists on the 1.4.0 base: web, clippy and Rust tests; the 1.5.0 release run passed.

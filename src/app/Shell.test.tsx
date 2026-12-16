@@ -31,11 +31,12 @@ vi.mock("../services/preferences", async (importOriginal) => ({
 
 const ALBUM = "/albums/0190f5c3-2b7a-7c3e-9a1b-3c4d5e6f7a8b";
 
-function mockMatchMedia(matches: boolean) {
+/** `matches` is a flag for every query, or a predicate on the query text. */
+function mockMatchMedia(matches: boolean | ((query: string) => boolean)) {
   vi.stubGlobal(
     "matchMedia",
     vi.fn((query: string) => ({
-      matches,
+      matches: typeof matches === "function" ? matches(query) : matches,
       media: query,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
@@ -170,12 +171,37 @@ describe("sidebar", () => {
     expect(updatePreferences).toHaveBeenCalledWith({ sidebarCollapsed: false });
   });
 
-  it("is forced compact in narrow windows and hides the pointless toggle", () => {
-    mockMatchMedia(true);
+  it("is forced compact in narrow landscape windows and hides the pointless toggle", () => {
+    mockMatchMedia((q) => !q.includes("portrait"));
     renderApp("/stats", { sidebarCollapsed: false });
     expect(screen.queryByRole("button", { name: /sidebar/ })).not.toBeInTheDocument();
     expect(document.querySelector(".shell")).toHaveAttribute("data-compact", "true");
     expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("swaps the sidebar for a bottom bar on a portrait phone", () => {
+    mockMatchMedia(true);
+    renderApp("/collection");
+    expect(screen.queryByRole("complementary", { name: "Sidebar" })).not.toBeInTheDocument();
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(
+      within(nav)
+        .getAllByRole("link")
+        .map((l) => l.textContent),
+    ).toEqual(["Listen List", "Next Up", "Collection", "Lists", "More"]);
+    expect(within(nav).getByRole("link", { name: "Collection" })).toHaveClass("active");
+  });
+
+  it("keeps More lit on the pages it leads to, and lists them", async () => {
+    mockMatchMedia(true);
+    renderApp("/more");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "More" })).toHaveClass("active");
+    expect(await screen.findByRole("link", { name: "Settings" })).toHaveAttribute(
+      "href",
+      expect.stringContaining("/settings"),
+    );
+    expect(screen.getByRole("status")).toBeInTheDocument();
   });
 
   it("does not write a preference that is already set", async () => {

@@ -31,8 +31,27 @@ export function labelForPath(path: string): string {
   const item = NAV_ITEMS.find((n) => n.path === path);
   if (item) return item.label;
   if (path === "/liked") return "Liked";
+  if (path === MORE_PATH) return "More";
   if (path.startsWith("/albums/")) return "album";
   if (path.startsWith("/artists/")) return "artist";
   if (path.startsWith("/lists/")) return "list";
   return "previous page";
+}
+
+/** The bottom bar on portrait phones: four sections and More, which holds the rest. */
+export const MORE_PATH = "/more";
+export const BOTTOM_NAV_ITEMS: readonly NavItem[] = [
+  ...navItemsFor(STATS_ENABLED).slice(0, 4),
+  { path: MORE_PATH, label: "More", icon: "more" },
+];
+
+/** Where the More page leads. Order matches the sidebar. */
+export const MORE_ITEMS: readonly NavItem[] = [
+  ...(STATS_ENABLED ? [{ path: "/stats", label: "Stats", icon: "stats" } as const] : []),
+  { path: "/settings", label: "Settings", icon: "settings" },
+];
+
+/** Pages that live under More, so its tab stays lit while the user is on one. */
+export function isUnderMore(pathname: string): boolean {
+  return pathname === MORE_PATH || MORE_ITEMS.some((i) => i.path === pathname);
 }

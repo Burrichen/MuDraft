@@ -10,6 +10,7 @@ import { ListenListPage } from "../features/listen-list/ListenListPage";
 import { NextUpPage } from "../features/next-up/NextUpPage";
 import { SettingsPage } from "../features/settings/SettingsPage";
 import { StatsPage } from "../features/stats/StatsPage";
+import { MorePage } from "./MorePage";
 import { STATS_ENABLED } from "./platform";
 import { Shell } from "./Shell";
 
@@ -25,6 +26,7 @@ export const routes: RouteObject[] = [
       { path: "collection", element: <CollectionPage /> },
       { path: "lists", element: <ListsPage /> },
       { path: "lists/:listId", element: <ListPage /> },
+      { path: "more", element: <MorePage /> },
       { path: "liked", element: <LikedPage /> },
       ...(STATS_ENABLED ? [{ path: "stats", element: <StatsPage /> }] : []),
       { path: "settings", element: <SettingsPage /> },

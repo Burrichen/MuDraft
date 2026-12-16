@@ -5,8 +5,9 @@ import { ArtworkConsent } from "../features/artwork/ArtworkConsent";
 import { Tooltip } from "../components/Tooltip";
 import { isPersistableRoute } from "../services/preferences";
 import { HealthStatus } from "./HealthStatus";
+import { useHealth } from "./useHealth";
 import { UpdateProvider } from "./UpdateProvider";
-import { NAV_ITEMS } from "./navigation";
+import { BOTTOM_NAV_ITEMS, isUnderMore, MORE_PATH, NAV_ITEMS } from "./navigation";
 import { usePreferences } from "./preferencesContext";
 import { useMediaQuery } from "./useMediaQuery";
 import "./shell.css";
@@ -14,10 +15,15 @@ import "./shell.css";
 /** Below this width (including high zoom) the sidebar is always the compact rail. */
 export const NARROW_QUERY = "(max-width: 45rem)";
 
+/** Portrait phones swap the sidebar for a bottom bar. Landscape and tablets keep the rail. */
+export const MOBILE_QUERY = "(max-width: 45rem) and (orientation: portrait)";
+
 export function Shell() {
   const { prefs, update, problem, dismissProblem } = usePreferences();
   const { pathname } = useLocation();
   const narrow = useMediaQuery(NARROW_QUERY);
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const health = useHealth();
   const compact = narrow || prefs.sidebarCollapsed;
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
@@ -49,7 +55,7 @@ export function Shell() {
 
   return (
     <UpdateProvider>
-      <div className="shell" data-compact={compact}>
+      <div className="shell" data-compact={compact} data-mobile={mobile}>
         {/* Moves focus directly: with hash routing, following "#main-content" would navigate. */}
         <a
           className="skip-link"
@@ -61,49 +67,54 @@ export function Shell() {
         >
           Skip to content
         </a>
-        <aside className="sidebar" aria-label="Sidebar">
-          <div className="sidebar-header">
-            <span className="brand" aria-hidden={compact}>
-              <span className="brand-mark">
-                <Icon name="music" size={18} />
+        {!mobile && (
+          <aside className="sidebar" aria-label="Sidebar">
+            <div className="sidebar-header">
+              <span className="brand" aria-hidden={compact}>
+                <span className="brand-mark">
+                  <Icon name="music" size={18} />
+                </span>
+                <span className="brand-name">MuDraft</span>
               </span>
-              <span className="brand-name">MuDraft</span>
-            </span>
-            {!narrow && (
-              <Tooltip content={compact ? "Expand sidebar" : "Collapse sidebar"} placement="right">
-                <button
-                  type="button"
-                  className="icon-button sidebar-toggle"
-                  aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
-                  aria-expanded={!compact}
-                  aria-controls="primary-nav"
-                  onClick={() => {
-                    update({ sidebarCollapsed: !prefs.sidebarCollapsed });
-                  }}
+              {!narrow && (
+                <Tooltip
+                  content={compact ? "Expand sidebar" : "Collapse sidebar"}
+                  placement="right"
                 >
-                  <Icon name={compact ? "expand" : "collapse"} size={18} />
-                </button>
-              </Tooltip>
-            )}
-          </div>
-          <nav id="primary-nav" aria-label="Main">
-            <ul className="nav-list">
-              {NAV_ITEMS.map((item) => (
-                <li key={item.path}>
-                  <Tooltip content={item.label} placement="right" enabled={compact}>
-                    <NavLink to={item.path} className="nav-link">
-                      <Icon name={item.icon} />
-                      <span className={compact ? "visually-hidden" : "nav-label"}>
-                        {item.label}
-                      </span>
-                    </NavLink>
-                  </Tooltip>
-                </li>
-              ))}
-            </ul>
-          </nav>
-          <HealthStatus compact={compact} />
-        </aside>
+                  <button
+                    type="button"
+                    className="icon-button sidebar-toggle"
+                    aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
+                    aria-expanded={!compact}
+                    aria-controls="primary-nav"
+                    onClick={() => {
+                      update({ sidebarCollapsed: !prefs.sidebarCollapsed });
+                    }}
+                  >
+                    <Icon name={compact ? "expand" : "collapse"} size={18} />
+                  </button>
+                </Tooltip>
+              )}
+            </div>
+            <nav id="primary-nav" aria-label="Main">
+              <ul className="nav-list">
+                {NAV_ITEMS.map((item) => (
+                  <li key={item.path}>
+                    <Tooltip content={item.label} placement="right" enabled={compact}>
+                      <NavLink to={item.path} className="nav-link">
+                        <Icon name={item.icon} />
+                        <span className={compact ? "visually-hidden" : "nav-label"}>
+                          {item.label}
+                        </span>
+                      </NavLink>
+                    </Tooltip>
+                  </li>
+                ))}
+              </ul>
+            </nav>
+            <HealthStatus state={health} compact={compact} />
+          </aside>
+        )}
         <main id="main-content" ref={mainRef} className="content" tabIndex={-1}>
           {problem && (
             <div className="banner" role="alert">
@@ -120,10 +131,33 @@ export function Shell() {
             </div>
           )}
           <div className="content-inner">
-            <Outlet />
+            <Outlet context={health} />
           </div>
           <ArtworkConsent />
         </main>
+        {mobile && (
+          <nav className="bottom-nav" aria-label="Main">
+            <ul>
+              {BOTTOM_NAV_ITEMS.map((item) => {
+                const isMore = item.path === MORE_PATH;
+                return (
+                  <li key={item.path}>
+                    <NavLink
+                      to={item.path}
+                      className={({ isActive }) =>
+                        `bottom-nav-link${isActive || (isMore && isUnderMore(pathname)) ? " active" : ""}`
+                      }
+                      data-alert={isMore && health.kind === "error" ? "true" : undefined}
+                    >
+                      <Icon name={item.icon} size={22} />
+                      <span>{item.label}</span>
+                    </NavLink>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+        )}
       </div>
     </UpdateProvider>
   );
