@@ -13,7 +13,8 @@
 ## Checks run
 
 - Mobile step 1: typecheck, eslint, 316 web tests. Earlier: Rust and release checks passed.
-- Not run: mobile screenshots, native E2E, macOS by hand, APK on a phone.
+- **1.6.0 prepared**: versions bumped, notes written, `npm run check` passed.
+- Not run: mobile screenshots, native E2E, macOS by hand.
 
 ## Notes
 
@@ -27,4 +28,4 @@
 
 ## Next step
 
-Check the phone UI on a device, then the remaining spec items.
+Build 1.6.0 in CI (draft), test the installers, publish by hand, then the remaining spec items.

@@ -2531,7 +2531,7 @@ dependencies = [
 
 [[package]]
 name = "mudraft"
-version = "1.5.0"
+version = "1.6.0"
 dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
