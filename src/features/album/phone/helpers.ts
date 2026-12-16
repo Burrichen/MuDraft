@@ -51,3 +51,39 @@ export function ratingText(r: RatingSummary): string {
 export function ratedText(r: RatingSummary): string {
   return `${String(r.ratedTracks)} of ${String(r.totalTracks)} tracks rated`;
 }
+
+export type PendingTrack = { rating?: number | null; favourite?: boolean };
+
+/** Shows unsaved taps on the phone before the save round-trip returns. */
+export function withPending(
+  detail: AlbumDetail,
+  pending: Record<string, PendingTrack>,
+): AlbumDetail {
+  if (Object.keys(pending).length === 0) return detail;
+  return {
+    ...detail,
+    discs: detail.discs.map((d) => ({
+      ...d,
+      tracks: d.tracks.map((t) => (t.id in pending ? { ...t, ...pending[t.id] } : t)),
+    })),
+  };
+}
+
+/** Forgets the guesses that the loaded data now agrees with. */
+export function dropConfirmed(
+  pending: Record<string, PendingTrack>,
+  detail: AlbumDetail,
+): Record<string, PendingTrack> {
+  const next: Record<string, PendingTrack> = {};
+  for (const disc of detail.discs) {
+    for (const t of disc.tracks) {
+      const p = pending[t.id];
+      if (!p) continue;
+      const left: PendingTrack = {};
+      if ("rating" in p && p.rating !== t.rating) left.rating = p.rating;
+      if ("favourite" in p && p.favourite !== t.favourite) left.favourite = p.favourite;
+      if (Object.keys(left).length > 0) next[t.id] = left;
+    }
+  }
+  return next;
+}

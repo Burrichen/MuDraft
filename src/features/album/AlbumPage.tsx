@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { usePreferences } from "../../app/preferencesContext";
 import { useBack } from "../../app/useBack";
@@ -39,6 +39,7 @@ import { setFavourite, setTrackRating } from "../../services/ratings";
 import { ListeningPanel } from "../listening/ListeningPanel";
 import { RatingPanel } from "./RatingPanel";
 import { PhoneAlbum } from "./phone/PhoneAlbum";
+import { dropConfirmed, withPending, type PendingTrack } from "./phone/helpers";
 import { runtimeText } from "./runtime";
 import { TrackHighlights } from "./TrackHighlights";
 import { Tracklist } from "./Tracklist";
@@ -83,6 +84,7 @@ export function AlbumPage() {
   const [newName, setNewName] = useState("");
   const [refreshing, setRefreshing] = useState(false);
   const [tagsOpen, setTagsOpen] = useState(false);
+  const [pending, setPending] = useState<Record<string, PendingTrack>>({});
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const tagButton = useRef<HTMLButtonElement | null>(null);
   const valid = UUID.test(albumId);
@@ -92,7 +94,9 @@ export function AlbumPage() {
     let cancelled = false;
     albumDetail(albumId, editionParam).then(
       (data) => {
-        if (!cancelled) setLoad({ kind: "ready", data });
+        if (cancelled) return;
+        setLoad({ kind: "ready", data });
+        setPending((p) => dropConfirmed(p, data));
       },
       (err: unknown) => {
         if (!cancelled) setLoad({ kind: "error", ...errorInfo(err) });
@@ -103,7 +107,11 @@ export function AlbumPage() {
     };
   }, [albumId, editionParam, version, retry, valid]);
 
-  const detail = load.kind === "ready" ? load.data : null;
+  const loaded = load.kind === "ready" ? load.data : null;
+  const detail = useMemo(
+    () => (loaded && mobile ? withPending(loaded, pending) : loaded),
+    [loaded, mobile, pending],
+  );
 
   // Download artwork for the shown edition when missing — only with the user's consent.
   const needsArt =
@@ -203,15 +211,31 @@ export function AlbumPage() {
         ? "Genres reset. The online metadata has no genres MuDraft can use for this album."
         : "Genres cleared. This album isn’t linked to online metadata, so there are no defaults.";
     });
+  // Phone only: show a tap at once, and drop the guess if the save fails or fresh data arrives.
+  const settle = (trackId: string, key: keyof PendingTrack) => {
+    setPending((p) => {
+      const current: PendingTrack | undefined = p[trackId];
+      if (!current || !(key in current)) return p;
+      const rest: PendingTrack = { ...current };
+      if (key === "rating") delete rest.rating;
+      else delete rest.favourite;
+      const others = Object.fromEntries(Object.entries(p).filter(([id]) => id !== trackId));
+      return Object.keys(rest).length > 0 ? { ...others, [trackId]: rest } : others;
+    });
+  };
   const rateTrack = (trackId: string, v: number | null) => {
     setActionError(null);
+    if (mobile) setPending((p) => ({ ...p, [trackId]: { ...p[trackId], rating: v } }));
     setTrackRating(trackId, v).catch((err: unknown) => {
+      settle(trackId, "rating");
       setActionError(errorInfo(err).message);
     });
   };
   const likeTrack = (trackId: string, favourite: boolean) => {
     setActionError(null);
+    if (mobile) setPending((p) => ({ ...p, [trackId]: { ...p[trackId], favourite } }));
     setFavourite(trackId, favourite).catch((err: unknown) => {
+      settle(trackId, "favourite");
       setActionError(errorInfo(err).message);
     });
   };
