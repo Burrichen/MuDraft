@@ -109,7 +109,7 @@ describe("Settings", () => {
     expect(updatePreferences).toHaveBeenCalledWith({ showArtwork: false });
     expect(show).not.toBeChecked();
     // Existing controls stay connected.
-    expect(screen.getByRole("switch", { name: "Collapse sidebar" })).toBeInTheDocument();
+    expect(screen.queryByText("Collapse sidebar")).not.toBeInTheDocument();
     expect(
       await screen.findByRole("switch", { name: /Remove albums from your Listen List/ }),
     ).toBeChecked();
@@ -198,7 +198,7 @@ describe("Settings", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows the app version, storage location, and data sources", async () => {
+  it("shows the app version and storage location, without data sources", async () => {
     renderApp("/settings");
     const version = await screen.findByRole("region", { name: "Version" });
     expect(await within(version).findByText("MuDraft 0.1.0")).toBeInTheDocument();
@@ -209,9 +209,7 @@ describe("Settings", () => {
     );
     expect(screen.getByText("3.53.2")).toBeInTheDocument();
     expect(screen.getByText(/app\.mudraft\.desktop\.dev/)).toBeInTheDocument();
-    const sources = screen.getByRole("region", { name: "Data sources" });
-    expect(sources).toHaveTextContent("MusicBrainz");
-    expect(sources).toHaveTextContent("Cover Art Archive");
+    expect(screen.queryByRole("region", { name: "Data sources" })).not.toBeInTheDocument();
     await waitFor(() => {
       expect(metadataCacheStats).toHaveBeenCalled();
     });

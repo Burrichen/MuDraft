@@ -24,7 +24,7 @@ export function Shell() {
   const narrow = useMediaQuery(NARROW_QUERY);
   const mobile = useIsMobile();
   const health = useHealth();
-  const compact = narrow || prefs.sidebarCollapsed;
+  const compact = narrow;
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
   useScrollRestoration(mainRef, mobile);
@@ -77,25 +77,6 @@ export function Shell() {
                 </span>
                 <span className="brand-name">MuDraft</span>
               </span>
-              {!narrow && (
-                <Tooltip
-                  content={compact ? "Expand sidebar" : "Collapse sidebar"}
-                  placement="right"
-                >
-                  <button
-                    type="button"
-                    className="icon-button sidebar-toggle"
-                    aria-label={compact ? "Expand sidebar" : "Collapse sidebar"}
-                    aria-expanded={!compact}
-                    aria-controls="primary-nav"
-                    onClick={() => {
-                      update({ sidebarCollapsed: !prefs.sidebarCollapsed });
-                    }}
-                  >
-                    <Icon name={compact ? "expand" : "collapse"} size={18} />
-                  </button>
-                </Tooltip>
-              )}
             </div>
             <nav id="primary-nav" aria-label="Main">
               <ul className="nav-list">
