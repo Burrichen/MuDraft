@@ -156,19 +156,12 @@ describe("navigation", () => {
 });
 
 describe("sidebar", () => {
-  it("starts from the stored preference and persists toggling", async () => {
+  it("has no collapse toggle and ignores a stored collapsed preference", () => {
     renderApp("/stats", { sidebarCollapsed: true });
-    const toggle = screen.getByRole("button", { name: "Expand sidebar" });
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    // Labels stay available to assistive tech while visually hidden.
-    expect(screen.getByRole("link", { name: "Collection" })).toBeInTheDocument();
-
-    await userEvent.click(toggle);
-    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
-    expect(updatePreferences).toHaveBeenCalledWith({ sidebarCollapsed: false });
+    expect(screen.queryByRole("button", { name: /sidebar/ })).not.toBeInTheDocument();
+    expect(document.querySelector(".shell")).toHaveAttribute("data-compact", "false");
+    expect(screen.getByText("MuDraft")).toBeVisible();
+    expect(updatePreferences).not.toHaveBeenCalled();
   });
 
   it("is forced compact in narrow landscape windows and hides the pointless toggle", () => {
@@ -215,11 +208,11 @@ describe("sidebar", () => {
       new NativeError("storage_unavailable", "disk full"),
     );
     renderApp("/listen-list"); // already the stored route, so the click is the first write
-    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
+    await userEvent.click(await screen.findByRole("button", { name: "List" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save interface settings: disk full",
     );
-    expect(screen.getByRole("button", { name: "Collapse sidebar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Grid" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("does not retry a failed route save in a loop", async () => {
@@ -235,8 +228,11 @@ describe("sidebar", () => {
   it("uses defaults without writing when preferences failed to load", async () => {
     renderApp("/stats", {}, "database locked");
     expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded (database locked)");
-    await userEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
-    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "Listen List" }));
+    expect(screen.getByRole("link", { name: "Listen List" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
     expect(updatePreferences).not.toHaveBeenCalled();
   });
 });
@@ -266,11 +262,10 @@ describe("pages and settings", () => {
   });
 
   it("shows interface settings and storage facts", async () => {
-    renderApp("/settings", { sidebarCollapsed: true });
-    expect(screen.getByRole("switch", { name: "Collapse sidebar" })).toBeChecked();
+    renderApp("/settings");
+    expect(screen.queryByText("Collapse sidebar")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Data sources" })).not.toBeInTheDocument();
     expect(await screen.findByText("/tmp/mudraft")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("switch", { name: "Collapse sidebar" }));
-    expect(updatePreferences).toHaveBeenCalledWith({ sidebarCollapsed: false });
   });
 
   it("shows the version and storage status in the sidebar", async () => {

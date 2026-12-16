@@ -118,8 +118,6 @@ export function SettingsPage() {
   const [params] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const sidebarId = useId();
-  const sidebarHint = useId();
   const startId = useId();
   const startPages = startPagesFor(STATS_ENABLED);
 
@@ -318,27 +316,6 @@ export function SettingsPage() {
           </div>
           <div className="setting-row">
             <div className="setting-text">
-              <label className="setting-label" htmlFor={sidebarId}>
-                Collapse sidebar
-              </label>
-              <span id={sidebarHint} className="setting-hint">
-                Shows icons only. Narrow windows and high zoom always use the compact sidebar.
-              </span>
-            </div>
-            <input
-              id={sidebarId}
-              type="checkbox"
-              role="switch"
-              className="switch"
-              aria-describedby={sidebarHint}
-              checked={prefs.sidebarCollapsed}
-              onChange={(e) => {
-                update({ sidebarCollapsed: e.target.checked });
-              }}
-            />
-          </div>
-          <div className="setting-row">
-            <div className="setting-text">
               <span className="setting-label">Album layout</span>
               <span className="setting-hint">Used by Listen List and Collection.</span>
             </div>
@@ -370,7 +347,6 @@ export function SettingsPage() {
           </h2>
           <StorageFacts />
         </section>
-        <DataSources />
       </div>
     </section>
   );
