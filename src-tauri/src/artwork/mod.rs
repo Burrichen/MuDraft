@@ -179,6 +179,29 @@ pub fn lookup(conn: &Connection, edition_id: &str) -> AppResult<ArtworkState> {
     })
 }
 
+/// The cached cover of a list, if there is one.
+pub fn list_cover(conn: &Connection, list_id: &str) -> AppResult<Option<ArtworkRef>> {
+    Ok(row(conn, "list", list_id)?
+        .filter(|r| r.source == "nts")
+        .map(|r| ArtworkRef {
+            owner_type: "list".into(),
+            owner_id: list_id.into(),
+            source: r.source,
+            canonical_fallback: false,
+            version: r.checked_at,
+        }))
+}
+
+/// A list cover must be an https address on an image host MuDraft already trusts.
+pub fn cover_url_allowed(raw: &str) -> bool {
+    reqwest::Url::parse(raw).is_ok_and(|u| {
+        u.scheme() == "https"
+            && u.username().is_empty()
+            && u.port().is_none()
+            && u.host_str().is_some_and(http::allowed_host)
+    })
+}
+
 pub struct ArtworkService {
     transport: Arc<dyn ImageTransport>,
     queue: RateLimiter,
@@ -276,7 +299,14 @@ impl ArtworkService {
         if !edition_known && let Some(mbid) = &release {
             let url = format!("{}/release/{mbid}/front-500", self.base);
             let found = self.download(&url, cancel).await?;
-            self.store(state, "edition", &edition_id, found, &url)?;
+            self.store(
+                state,
+                "edition",
+                &edition_id,
+                "cover_art_archive",
+                found,
+                &url,
+            )?;
         }
         let has_edition_art = state.with_db(|db| {
             db.read(|c| {
@@ -291,9 +321,50 @@ impl ArtworkService {
         {
             let url = format!("{}/release-group/{mbid}/front-500", self.base);
             let found = self.download(&url, cancel).await?;
-            self.store(state, "album", &album_id, found, &url)?;
+            self.store(state, "album", &album_id, "cover_art_archive", found, &url)?;
         }
         state.with_db(|db| db.read(|c| lookup(c, &edition_id)))
+    }
+
+    /// Ensure a list's cover (the picture of the page it was imported from) is cached,
+    /// downloading only with consent and only when it isn't already known. `None` when the
+    /// list has no cover or none could be downloaded.
+    pub async fn fetch_list_cover(
+        &self,
+        state: &AppState,
+        list_id: &str,
+        cancel: &CancellationToken,
+    ) -> AppResult<Option<ArtworkRef>> {
+        let list_id = parse_uuid("list", list_id)?;
+        let (url, known) = state.with_db(|db| {
+            db.read(|c| {
+                if settings::artwork_download(c)? != Some(true) {
+                    return Err(AppError::validation(
+                        "artwork",
+                        "artwork downloads are turned off",
+                    ));
+                }
+                let url: Option<String> = c
+                    .query_row(
+                        "SELECT image_url FROM list WHERE id = ?1",
+                        params![list_id],
+                        |r| r.get(0),
+                    )
+                    .optional()?
+                    .ok_or_else(|| AppError::not_found("list", &list_id))?;
+                let known = match row(c, "list", &list_id)? {
+                    None => false,
+                    Some(r) if r.source == "none" => !stale(c, &r.checked_at)?,
+                    Some(_) => true,
+                };
+                Ok((url, known))
+            })
+        })?;
+        if !known && let Some(url) = url.filter(|u| cover_url_allowed(u)) {
+            let found = self.download(&url, cancel).await?;
+            self.store(state, "list", &list_id, "nts", found, &url)?;
+        }
+        state.with_db(|db| db.read(|c| list_cover(c, &list_id)))
     }
 
     fn store(
@@ -301,11 +372,12 @@ impl ArtworkService {
         state: &AppState,
         owner_type: &str,
         owner_id: &str,
+        source: &str,
         found: Option<(Vec<u8>, &'static str)>,
         url: &str,
     ) -> AppResult<()> {
         match found {
-            Some((bytes, mime)) => write(state, owner_type, owner_id, "cover_art_archive", &bytes, mime, Some(url)),
+            Some((bytes, mime)) => write(state, owner_type, owner_id, source, &bytes, mime, Some(url)),
             None => state.with_db(|db| {
                 db.write(|tx| {
                     // Never replace the user's own choice with a "nothing found" marker.
@@ -313,7 +385,7 @@ impl ArtworkService {
                         "INSERT INTO artwork (owner_type, owner_id, source, source_url) VALUES (?1, ?2, 'none', ?3)
                          ON CONFLICT (owner_type, owner_id) DO UPDATE SET source = 'none', source_url = excluded.source_url,
                              checked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), file_name = NULL, mime = NULL, bytes = NULL
-                         WHERE artwork.source IN ('none', 'cover_art_archive')",
+                         WHERE artwork.source IN ('none', 'cover_art_archive', 'nts')",
                         params![owner_type, owner_id, url],
                     )?;
                     Ok(())
@@ -361,7 +433,7 @@ fn write(
         db.write(|tx| {
             let previous = file_of(tx, owner_type, owner_id)?;
             // Downloads never replace a local image or a removal.
-            let guard = if source == "cover_art_archive" { "WHERE artwork.source IN ('none', 'cover_art_archive')" } else { "" };
+            let guard = if source == "local" { "" } else { "WHERE artwork.source IN ('none', 'cover_art_archive', 'nts')" };
             let changed = tx.execute(
                 &format!(
                     "INSERT INTO artwork (owner_type, owner_id, source, file_name, mime, bytes, source_url)
@@ -460,13 +532,13 @@ pub fn clear_cache(state: &AppState) -> AppResult<CacheCleared> {
     let (files, keep): (Vec<(String, i64)>, Vec<String>) = state.with_db(|db| {
         db.write(|tx| {
             let mut stmt = tx.prepare(
-                "SELECT file_name, bytes FROM artwork WHERE source = 'cover_art_archive'",
+                "SELECT file_name, bytes FROM artwork WHERE source IN ('cover_art_archive', 'nts')",
             )?;
             let files = stmt
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<Result<Vec<_>, _>>()?;
             tx.execute(
-                "DELETE FROM artwork WHERE source IN ('cover_art_archive', 'none')",
+                "DELETE FROM artwork WHERE source IN ('cover_art_archive', 'nts', 'none')",
                 [],
             )?;
             let mut stmt =
@@ -507,7 +579,7 @@ pub struct CacheSize {
 
 pub fn cache_size(conn: &Connection) -> AppResult<CacheSize> {
     Ok(conn.query_row(
-        "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM artwork WHERE source = 'cover_art_archive'",
+        "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM artwork WHERE source IN ('cover_art_archive', 'nts')",
         [],
         |r| {
             Ok(CacheSize {
@@ -520,7 +592,7 @@ pub fn cache_size(conn: &Connection) -> AppResult<CacheSize> {
 
 /// Bytes for the `artwork:` protocol. Only files recorded in the database are served.
 pub fn serve(state: &AppState, owner_type: &str, owner_id: &str) -> AppResult<(Vec<u8>, String)> {
-    if owner_type != "edition" && owner_type != "album" {
+    if !matches!(owner_type, "edition" | "album" | "list") {
         return Err(AppError::not_found("artwork", owner_type));
     }
     let owner_id = parse_uuid("artwork owner", owner_id)?;

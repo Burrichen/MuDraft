@@ -195,6 +195,7 @@ pub const META_COLUMNS: &[&str] = &[
     "checked_at",
     "started_at",
     "shown_at",
+    "marked_at",
 ];
 
 /// References whose parent table is named by a column (cleaned up by triggers locally).

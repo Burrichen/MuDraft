@@ -158,6 +158,49 @@ fn marked_titles(db: &Database, al: &str) -> Vec<(String, bool)> {
 }
 
 #[test]
+fn rating_a_track_on_a_listen_list_album_ticks_it_as_listened() {
+    let (_d, mut db) = open_temp();
+    let (al, ed, t) = setup(&mut db, "Rated", 4);
+    let rate = |db: &mut Database, track: &str, stars: Option<i64>| {
+        db.write(|tx| ratings::set_track(tx, track, stars)).unwrap();
+    };
+    let ticked = |db: &Database| -> Vec<bool> {
+        marked_titles(db, &al).into_iter().map(|(_, m)| m).collect()
+    };
+
+    // Not on the Listen List: the rating is saved and nothing else happens.
+    rate(&mut db, &t[0], Some(8));
+    assert_eq!(count(&db, "listen_list_track"), 0);
+
+    db.write(|tx| personal::add_to_listen_list(tx, &ed))
+        .unwrap();
+    rate(&mut db, &t[1], Some(7));
+    // Zero stars is a rating too, so it counts as listened.
+    rate(&mut db, &t[2], Some(0));
+    assert_eq!(ticked(&db), [false, true, true, false]);
+
+    // Re-rating keeps the tick; clearing a rating doesn't take it away; a tick can still be
+    // removed by hand and rating again puts it back.
+    rate(&mut db, &t[1], Some(9));
+    rate(&mut db, &t[1], None);
+    assert_eq!(ticked(&db), [false, true, true, false]);
+    db.write(|tx| personal::mark_listen_list_track(tx, &t[1], false))
+        .unwrap();
+    assert_eq!(ticked(&db), [false, false, true, false]);
+    rate(&mut db, &t[1], Some(3));
+    assert_eq!(ticked(&db), [false, true, true, false]);
+
+    // Only the Listen List edition's tracks are ticked; another edition's rating is left alone.
+    let (_, deluxe_tracks) = edition(&mut db, &al, "Deluxe", 1);
+    rate(&mut db, &deluxe_tracks[0], Some(10));
+    assert_eq!(count(&db, "listen_list_track"), 2);
+
+    // It is progress, not a listen: nothing was logged and the album is still on the list.
+    assert_eq!(count(&db, "listen_event"), 0);
+    assert_eq!(count(&db, "listen_list_entry"), 1);
+}
+
+#[test]
 fn listen_list_progress_is_kept_until_the_album_is_logged() {
     let (_d, mut db) = open_temp();
     let (al, ed, t) = setup(&mut db, "Progress", 3);

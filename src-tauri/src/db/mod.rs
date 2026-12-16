@@ -25,6 +25,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0015_deletable_listen_asap.sql"),
     include_str!("migrations/0016_release_types.sql"),
     include_str!("migrations/0017_lists.sql"),
+    include_str!("migrations/0018_list_entry_kind.sql"),
+    include_str!("migrations/0019_list_cover.sql"),
+    include_str!("migrations/0020_list_track_listened.sql"),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -440,6 +443,77 @@ mod tests {
         };
         assert_eq!(asap(None), "#d4a017", "old default becomes mustard");
         assert_eq!(asap(Some("#22d3ee")), "#22d3ee", "a chosen colour is kept");
+    }
+
+    #[test]
+    fn v19_keeps_every_artwork_row_and_its_cleanup_triggers() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v18.sqlite3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for (i, sql) in MIGRATIONS.iter().take(18).enumerate() {
+                conn.execute_batch(sql).unwrap();
+                conn.pragma_update(None, "user_version", i as i64 + 1)
+                    .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO album (id, title) VALUES ('al', 'OK Computer');
+                 INSERT INTO artwork (owner_type, owner_id, source, file_name, mime, bytes, source_url, checked_at)
+                     VALUES ('album', 'al', 'local', 'f.jpg', 'image/jpeg', 10, NULL, '2026-01-02T03:04:05.000Z');
+                 INSERT INTO artwork (owner_type, owner_id, source, source_url)
+                     VALUES ('edition', 'gone', 'none', 'https://coverartarchive.org/x');",
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let rows: Vec<(String, String, String, Option<String>, String)> = db
+            .conn
+            .prepare("SELECT owner_type, owner_id, source, file_name, checked_at FROM artwork ORDER BY owner_type")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (
+                    "album".into(),
+                    "al".into(),
+                    "local".into(),
+                    Some("f.jpg".into()),
+                    "2026-01-02T03:04:05.000Z".into()
+                ),
+                (
+                    "edition".into(),
+                    "gone".into(),
+                    "none".into(),
+                    None,
+                    rows[1].4.clone()
+                ),
+            ]
+        );
+        // The triggers still remove an album's art, and lists can own art now.
+        db.conn
+            .execute("DELETE FROM album WHERE id = 'al'", [])
+            .unwrap();
+        db.conn
+            .execute_batch(
+                "INSERT INTO list (id, name) VALUES ('l', 'L');
+                 INSERT INTO artwork (owner_type, owner_id, source, file_name, mime, bytes)
+                     VALUES ('list', 'l', 'nts', 'n.jpg', 'image/jpeg', 5);
+                 DELETE FROM list WHERE id = 'l';",
+            )
+            .unwrap();
+        let left: Vec<String> = db
+            .conn
+            .prepare("SELECT owner_type FROM artwork")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(left, ["edition"]);
     }
 
     #[test]

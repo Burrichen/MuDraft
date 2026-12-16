@@ -7,9 +7,9 @@ import type { RatingSummary } from "./ratings";
 
 /** Mirrors `src-tauri/src/library/album.rs`, `editions.rs`, and `artwork/mod.rs`. */
 export interface ArtworkRef {
-  ownerType: "edition" | "album";
+  ownerType: "edition" | "album" | "list";
   ownerId: string;
-  source: "cover_art_archive" | "local";
+  source: "cover_art_archive" | "nts" | "local";
   canonicalFallback: boolean;
   version: string;
 }
@@ -127,7 +127,7 @@ function verified(
   return raw;
 }
 
-async function withCancel<T>(
+export async function withCancel<T>(
   run: (requestId: string) => Promise<T>,
   signal?: AbortSignal,
 ): Promise<T> {

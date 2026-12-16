@@ -23,14 +23,44 @@ use crate::error::{AppError, AppResult};
 /// Most albums one list may hold, and most one call may add.
 pub const MAX_ENTRIES: usize = 2_000;
 
+/// What an entry stands for. A track entry comes from a tracklist and is kept as written.
+/// It is never matched to a library album; it is listened only when the user marks it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryKind {
+    #[default]
+    Album,
+    Track,
+}
+
+impl EntryKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Album => "album",
+            Self::Track => "track",
+        }
+    }
+
+    fn from_db(raw: &str) -> Self {
+        if raw == "track" {
+            Self::Track
+        } else {
+            Self::Album
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewEntry {
     pub artist_name: String,
+    /// The album's title, or the track's when `kind` is `track`.
     pub title: String,
     pub year: Option<i64>,
     /// Rank in the source list (1 = first). Entries without one go to the end.
     pub position: Option<i64>,
+    #[serde(default)]
+    pub kind: EntryKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -43,14 +73,19 @@ pub enum EntryStatus {
     /// In the library, but neither listened nor on the Listen List.
     InLibrary,
     Missing,
+    /// A track that hasn't been marked as listened to.
+    Track,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
+    /// Every entry, albums and tracks.
     pub total: u32,
     pub listened: u32,
     pub on_listen_list: u32,
+    /// How many of the entries are tracks.
+    pub tracks: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -70,8 +105,11 @@ pub struct EntryView {
     pub artist_name: String,
     pub title: String,
     pub year: Option<i64>,
+    pub kind: EntryKind,
     pub status: EntryStatus,
-    /// The library album this entry matches, when there is one.
+    /// The user marked this track as listened to (always false for an album entry).
+    pub marked: bool,
+    /// The library album this entry matches; always `None` for a track.
     pub album_id: Option<String>,
 }
 
@@ -82,6 +120,8 @@ pub struct ListDetail {
     pub name: String,
     pub source_url: Option<String>,
     pub progress: Progress,
+    /// The list has a cover image address; the image itself is fetched on demand.
+    pub has_cover: bool,
     pub entries: Vec<EntryView>,
 }
 
@@ -107,7 +147,7 @@ pub struct ListenListAdded {
 
 /// Comparison form for titles and artists: accents, case, punctuation, and spacing are
 /// ignored ("Let’s Stay Friends" = "Lets stay friends", "Bjork" = "Björk").
-fn key(s: &str) -> String {
+pub(crate) fn key(s: &str) -> String {
     s.replace('&', " and ")
         .nfd()
         .filter(|c| !is_combining_mark(*c))
@@ -116,7 +156,7 @@ fn key(s: &str) -> String {
         .collect()
 }
 
-fn artist_key(s: &str) -> String {
+pub(crate) fn artist_key(s: &str) -> String {
     let k = key(s);
     match k.strip_prefix("the") {
         // "The Replacements" = "Replacements", but not "Theory of a Deadman" → "ory…".
@@ -233,6 +273,10 @@ impl Library {
     /// import of this row), or any album with the same title and an artist of the same
     /// name. With several, the most listened wins.
     fn resolve(&self, entry: &EntryRow) -> Option<&LibraryAlbum> {
+        // A track is never matched to a library album.
+        if entry.kind == EntryKind::Track {
+            return None;
+        }
         let linked = entry.album_id.as_ref().and_then(|id| self.albums.get(id));
         let imported = self
             .imported
@@ -264,6 +308,8 @@ struct EntryRow {
     title: String,
     year: Option<i64>,
     album_id: Option<String>,
+    kind: EntryKind,
+    listened: bool,
 }
 
 /// The fields a CSV row for this entry carries, so a reviewed import's fingerprint of the
@@ -282,7 +328,7 @@ fn row_fields(entry: &EntryRow) -> RowFields {
 
 fn entry_rows(conn: &Connection, list_id: Option<&str>) -> AppResult<Vec<EntryRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, list_id, position, artist_name, title, year, album_id FROM list_entry
+        "SELECT id, list_id, position, artist_name, title, year, album_id, kind, listened FROM list_entry
          WHERE ?1 IS NULL OR list_id = ?1 ORDER BY list_id, position, id",
     )?;
     let rows = stmt.query_map(params![list_id], |r| {
@@ -294,6 +340,8 @@ fn entry_rows(conn: &Connection, list_id: Option<&str>) -> AppResult<Vec<EntryRo
             title: r.get(4)?,
             year: r.get(5)?,
             album_id: r.get(6)?,
+            kind: EntryKind::from_db(&r.get::<_, String>(7)?),
+            listened: r.get(8)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -301,13 +349,22 @@ fn entry_rows(conn: &Connection, list_id: Option<&str>) -> AppResult<Vec<EntryRo
 
 fn view(lib: &Library, row: EntryRow) -> EntryView {
     let album = lib.resolve(&row);
+    let marked = row.kind == EntryKind::Track && row.listened;
+    let status = match (row.kind, album) {
+        (EntryKind::Track, _) if marked => EntryStatus::Listened,
+        (EntryKind::Track, _) => EntryStatus::Track,
+        (EntryKind::Album, Some(a)) => a.status(),
+        (EntryKind::Album, None) => EntryStatus::Missing,
+    };
     EntryView {
+        kind: row.kind,
         id: row.id,
         position: row.position,
         artist_name: row.artist_name,
         title: row.title,
         year: row.year,
-        status: album.map_or(EntryStatus::Missing, LibraryAlbum::status),
+        status,
+        marked,
         album_id: album.map(|a| a.id.clone()),
     }
 }
@@ -318,6 +375,10 @@ fn progress(entries: &[EntryView]) -> Progress {
         total: entries.len() as u32,
         listened: count(EntryStatus::Listened),
         on_listen_list: count(EntryStatus::ListenList),
+        tracks: entries
+            .iter()
+            .filter(|e| e.kind == EntryKind::Track)
+            .count() as u32,
     }
 }
 
@@ -367,7 +428,13 @@ pub fn detail(conn: &Connection, list_id: &str) -> AppResult<ListDetail> {
         .into_iter()
         .map(|row| view(&lib, row))
         .collect();
+    let has_cover = conn.query_row(
+        "SELECT image_url IS NOT NULL FROM list WHERE id = ?1",
+        params![id],
+        |r| r.get(0),
+    )?;
     Ok(ListDetail {
+        has_cover,
         progress: progress(&entries),
         id,
         name,
@@ -411,6 +478,49 @@ pub fn create(
     Ok(id)
 }
 
+/// Mark a track entry as listened to, or take the mark away. Album entries can't be
+/// marked: they are listened when the album is in the Collection.
+pub fn mark_entry(tx: &Transaction<'_>, entry_id: &str, listened: bool) -> AppResult<()> {
+    let entry_id = parse_uuid("list entry", entry_id)?;
+    let kind: String = tx
+        .query_row(
+            "SELECT kind FROM list_entry WHERE id = ?1",
+            params![entry_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or_else(|| AppError::not_found("list entry", &entry_id))?;
+    if EntryKind::from_db(&kind) != EntryKind::Track {
+        return Err(AppError::validation(
+            "list entry",
+            "only a track can be marked as listened; an album is listened once it is in your Collection",
+        ));
+    }
+    tx.execute(
+        "UPDATE list_entry SET listened = ?2 WHERE id = ?1",
+        params![entry_id, listened],
+    )?;
+    Ok(())
+}
+
+/// Give a list the cover image found at its source. Only https addresses on a trusted
+/// image host are kept; anything else is a validation error.
+pub fn set_image_url(tx: &Transaction<'_>, list_id: &str, url: &str) -> AppResult<()> {
+    let list_id = parse_uuid("list", list_id)?;
+    require(tx, Table::List, &list_id)?;
+    if !crate::artwork::cover_url_allowed(url) {
+        return Err(AppError::validation(
+            "cover image",
+            "must be an https address on a supported image site",
+        ));
+    }
+    tx.execute(
+        "UPDATE list SET image_url = ?2 WHERE id = ?1",
+        params![list_id, url],
+    )?;
+    Ok(())
+}
+
 pub fn rename(tx: &Transaction<'_>, list_id: &str, name: &str) -> AppResult<()> {
     let list_id = parse_uuid("list", list_id)?;
     require(tx, Table::List, &list_id)?;
@@ -437,7 +547,8 @@ pub fn remove_entry(tx: &Transaction<'_>, entry_id: &str) -> AppResult<()> {
     Ok(())
 }
 
-/// Add albums to a list. An album the list already has (same artist and title) is skipped.
+/// Add albums or tracks to a list. An entry the list already has (same kind, artist and
+/// title) is skipped.
 pub fn add_entries(
     tx: &Transaction<'_>,
     list_id: &str,
@@ -451,9 +562,9 @@ pub fn add_entries(
             format!("add at most {MAX_ENTRIES} albums at a time"),
         ));
     }
-    let mut seen: HashSet<(String, String)> = entry_rows(tx, Some(&list_id))?
+    let mut seen: HashSet<(EntryKind, String, String)> = entry_rows(tx, Some(&list_id))?
         .iter()
-        .map(|e| (artist_key(&e.artist_name), key(&e.title)))
+        .map(|e| (e.kind, artist_key(&e.artist_name), key(&e.title)))
         .collect();
     if seen.len() + entries.len() > MAX_ENTRIES {
         return Err(AppError::validation(
@@ -469,7 +580,14 @@ pub fn add_entries(
     let (mut added, mut duplicates) = (0, 0);
     for entry in entries {
         let artist = required_text("artist", &entry.artist_name)?;
-        let title = required_text("album title", &entry.title)?;
+        let title = required_text(
+            if entry.kind == EntryKind::Track {
+                "track title"
+            } else {
+                "album title"
+            },
+            &entry.title,
+        )?;
         if let Some(y) = entry.year
             && !(1000..=9999).contains(&y)
         {
@@ -481,16 +599,24 @@ pub fn add_entries(
         if entry.position.is_some_and(|p| p < 1) {
             return Err(AppError::validation("position", "must be 1 or more"));
         }
-        if !seen.insert((artist_key(&artist), key(&title))) {
+        if !seen.insert((entry.kind, artist_key(&artist), key(&title))) {
             duplicates += 1;
             continue;
         }
         let position = entry.position.unwrap_or(next);
         next = next.max(position + 1);
         tx.execute(
-            "INSERT INTO list_entry (id, list_id, position, artist_name, title, year)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![new_id(), list_id, position, artist, title, entry.year],
+            "INSERT INTO list_entry (id, list_id, position, artist_name, title, year, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![
+                new_id(),
+                list_id,
+                position,
+                artist,
+                title,
+                entry.year,
+                entry.kind.as_str()
+            ],
         )?;
         added += 1;
     }
@@ -538,7 +664,8 @@ pub fn add_unlistened_to_listen_list(
 fn add_to_listen_list(tx: &Transaction<'_>, rows: Vec<EntryRow>) -> AppResult<ListenListAdded> {
     let lib = Library::load(tx)?;
     let (mut added, mut needs_match) = (0, 0);
-    for row in rows {
+    // A track has no album to put on the Listen List.
+    for row in rows.into_iter().filter(|r| r.kind == EntryKind::Album) {
         let album = match lib.resolve(&row) {
             Some(a) if a.collected || a.on_listen_list => continue,
             Some(a) => a,
@@ -592,7 +719,7 @@ pub fn review_session(
     let missing: Vec<EntryRow> = entry_rows(tx, Some(&list_id))?
         .into_iter()
         .filter(|e| entry_id.as_ref().is_none_or(|id| *id == e.id))
-        .filter(|e| lib.resolve(e).is_none())
+        .filter(|e| e.kind == EntryKind::Album && lib.resolve(e).is_none())
         .collect();
     if missing.is_empty() {
         return Err(AppError::validation(

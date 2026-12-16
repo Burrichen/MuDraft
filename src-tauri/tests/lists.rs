@@ -6,8 +6,9 @@ use common::{album, artist, count, edition, open_temp};
 use mudraft_lib::csv_import::commit::{self, TagDecisions};
 use mudraft_lib::csv_import::mapping::{self, RowFields};
 use mudraft_lib::db::Database;
+use mudraft_lib::domain::ids::new_id;
 use mudraft_lib::library::listening::{ListenKind, LogListen};
-use mudraft_lib::library::lists::{self, EntryStatus, NewEntry};
+use mudraft_lib::library::lists::{self, EntryKind, EntryStatus, NewEntry};
 use mudraft_lib::library::{listening, personal};
 
 fn entry(artist: &str, title: &str, year: Option<i64>, position: Option<i64>) -> NewEntry {
@@ -16,6 +17,7 @@ fn entry(artist: &str, title: &str, year: Option<i64>, position: Option<i64>) ->
         title: title.into(),
         year,
         position,
+        kind: EntryKind::Album,
     }
 }
 
@@ -500,4 +502,175 @@ fn committing_the_reviewed_import_puts_the_albums_on_the_listen_list_and_links_t
         .unwrap();
     assert_eq!((again.added, again.needs_match), (0, 0));
     assert_eq!(count(&db, "album"), 3);
+}
+
+fn track(artist: &str, title: &str, position: i64) -> NewEntry {
+    NewEntry {
+        kind: EntryKind::Track,
+        ..entry(artist, title, None, Some(position))
+    }
+}
+
+#[test]
+fn a_track_is_never_matched_by_name_or_staged_or_put_on_the_listen_list() {
+    let (_d, mut db) = open_temp();
+    // A library album whose title equals a track's title, by the same artist: a track
+    // must not be mistaken for it.
+    let pav = artist(&mut db, "Pavement");
+    let album_id = album(&mut db, "Range Life", &[&pav]);
+    let (ed, _) = edition(&mut db, &album_id, "Standard", 1);
+    collect(&mut db, &ed);
+
+    let list = db
+        .write(|tx| {
+            lists::create(
+                tx,
+                "An episode",
+                Some("https://www.nts.live/shows/s/episodes/e"),
+                &[
+                    track("Pavement", "Range Life", 1),
+                    track("Biggavell", "So Hard", 2),
+                    // Same words, but an album: a separate entry from the track.
+                    entry("Pavement", "Range Life", None, Some(3)),
+                ],
+            )
+        })
+        .unwrap();
+    // Adding the same track again is a duplicate; the album of that name is not.
+    let again = db
+        .write(|tx| lists::add_entries(tx, &list, &[track("pavement", "range life", 9)]))
+        .unwrap();
+    assert_eq!((again.added, again.duplicates), (0, 1));
+
+    let d = db.read(|c| lists::detail(c, &list)).unwrap();
+    assert_eq!(
+        d.entries
+            .iter()
+            .map(|e| (e.kind, e.status))
+            .collect::<Vec<_>>(),
+        [
+            (EntryKind::Track, EntryStatus::Track),
+            (EntryKind::Track, EntryStatus::Track),
+            (EntryKind::Album, EntryStatus::Listened),
+        ]
+    );
+    assert!(d.entries[0].album_id.is_none());
+    // Every entry is in the total; only the listened album counts until a track is marked.
+    assert_eq!(
+        (d.progress.total, d.progress.listened, d.progress.tracks),
+        (3, 1, 2)
+    );
+
+    // Tracks have no album to put on the Listen List or to look up.
+    let r = db
+        .write(|tx| lists::add_unlistened_to_listen_list(tx, &list))
+        .unwrap();
+    assert_eq!((r.added, r.needs_match), (0, 0));
+    let one = db
+        .write(|tx| lists::add_entry_to_listen_list(tx, &d.entries[1].id))
+        .unwrap();
+    assert_eq!((one.added, one.needs_match), (0, 0));
+    assert!(
+        db.write(|tx| lists::review_session(tx, &list, Some(&d.entries[1].id)))
+            .is_err()
+    );
+    assert_eq!(count(&db, "listen_list_entry"), 0);
+}
+
+#[test]
+fn a_track_only_list_counts_every_track_in_its_total() {
+    let (_d, mut db) = open_temp();
+    let list = db
+        .write(|tx| {
+            lists::create(
+                tx,
+                "Tracks",
+                None,
+                &[track("A", "One", 1), track("B", "Two", 2)],
+            )
+        })
+        .unwrap();
+    let overview = db.read(lists::overview).unwrap();
+    let p = overview.iter().find(|l| l.id == list).unwrap().progress;
+    assert_eq!((p.total, p.listened, p.tracks), (2, 0, 2));
+}
+
+#[test]
+fn a_cover_address_is_kept_only_for_trusted_image_hosts() {
+    let (_d, mut db) = open_temp();
+    let list = sample(&mut db);
+    let set = |db: &mut Database, url: &str| db.write(|tx| lists::set_image_url(tx, &list, url));
+    for bad in [
+        "http://media.ntslive.co.uk/x.jpeg",
+        "https://evil.example/x.jpeg",
+        "https://ntslive.co.uk.evil.example/x.jpeg",
+        "not a url",
+    ] {
+        assert_eq!(set(&mut db, bad).unwrap_err().code(), "validation", "{bad}");
+        assert!(!db.read(|c| lists::detail(c, &list)).unwrap().has_cover);
+    }
+    set(
+        &mut db,
+        "https://media2.ntslive.co.uk/resize/800x800/x.jpeg",
+    )
+    .unwrap();
+    assert!(db.read(|c| lists::detail(c, &list)).unwrap().has_cover);
+}
+
+#[test]
+fn a_track_can_be_marked_listened_and_an_album_entry_cannot() {
+    let (_d, mut db) = open_temp();
+    let list = db
+        .write(|tx| {
+            lists::create(
+                tx,
+                "An episode",
+                None,
+                &[
+                    track("Biggavell", "So Hard", 1),
+                    track("Aphex Twin", "Xtal", 2),
+                    entry("Pavement", "Slanted and Enchanted", None, Some(3)),
+                ],
+            )
+        })
+        .unwrap();
+    let detail = |db: &Database| db.read(|c| lists::detail(c, &list)).unwrap();
+    let ids: Vec<String> = detail(&db).entries.iter().map(|e| e.id.clone()).collect();
+    let mark = |db: &mut Database, id: &str, on: bool| db.write(|tx| lists::mark_entry(tx, id, on));
+
+    assert!(detail(&db).entries.iter().all(|e| !e.marked));
+    mark(&mut db, &ids[0], true).unwrap();
+    mark(&mut db, &ids[0], true).unwrap();
+    let d = detail(&db);
+    assert_eq!(
+        (d.entries[0].status, d.entries[0].marked),
+        (EntryStatus::Listened, true)
+    );
+    assert_eq!(d.entries[1].status, EntryStatus::Track);
+    // Counts toward progress and puts nothing on the Listen List.
+    assert_eq!(
+        (d.progress.total, d.progress.listened, d.progress.tracks),
+        (3, 1, 2)
+    );
+    assert_eq!(count(&db, "listen_list_entry"), 0);
+
+    // Taking the mark away puts the track back to unlistened.
+    mark(&mut db, &ids[0], false).unwrap();
+    let d = detail(&db);
+    assert_eq!(
+        (d.entries[0].status, d.entries[0].marked),
+        (EntryStatus::Track, false)
+    );
+    assert_eq!(d.progress.listened, 0);
+
+    // Albums are listened through the Collection only, and unknown entries are refused.
+    assert_eq!(
+        mark(&mut db, &ids[2], true).unwrap_err().code(),
+        "validation"
+    );
+    assert_eq!(
+        mark(&mut db, &new_id(), true).unwrap_err().code(),
+        "not_found"
+    );
+    assert!(!detail(&db).entries[2].marked);
 }
