@@ -355,3 +355,70 @@ describe("Lists", () => {
     expect(createList).not.toHaveBeenCalled();
   });
 });
+
+describe("Lists on a portrait phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps New list in the header and Import in a menu", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    renderApp("/lists");
+    expect(await screen.findByText("No lists yet")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New list" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Import from web page" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "More list actions" }));
+    expect(screen.getByRole("button", { name: "Import from web page" })).toBeInTheDocument();
+  });
+
+  it("shows a compact header and rows, with management and per-album actions in sheets", async () => {
+    vi.mocked(getList).mockResolvedValue(detail());
+    renderApp(`/lists/${LIST}`);
+    expect(
+      await screen.findByText("1 of 4 listened · 25% · 1 on your Listen List"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add unlistened to Listen List" }),
+    ).toBeInTheDocument();
+    for (const name of ["Rename", "Delete list", "Add album"]) {
+      expect(screen.queryByRole("button", { name: name })).not.toBeInTheDocument();
+    }
+    await userEvent.click(screen.getByRole("button", { name: "List actions" }));
+    const sheet = screen.getByRole("dialog", { name: "100 Best Indie Rock Albums" });
+    for (const name of ["Add album", "Import from web page", "Rename", "Delete list"]) {
+      expect(within(sheet).getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("offers per-album actions by state: add for a missing album, never for a listened one", async () => {
+    vi.mocked(getList).mockResolvedValue(detail());
+    renderApp(`/lists/${LIST}`);
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Actions for Daydream Nation by Sonic Youth" }),
+    );
+    let sheet = screen.getByRole("dialog", { name: "Daydream Nation" });
+    expect(within(sheet).getByRole("button", { name: "Add to Listen List" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Add to Listen List" }));
+    expect(addEntryToListenList).toHaveBeenCalledWith("e3");
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Crooked Rain, Crooked Rain by Pavement" }),
+    );
+    sheet = screen.getByRole("dialog", { name: "Crooked Rain, Crooked Rain" });
+    expect(
+      within(sheet).queryByRole("button", { name: /Add to Listen List/ }),
+    ).not.toBeInTheDocument();
+    expect(within(sheet).getByRole("link", { name: "Open album" })).toBeInTheDocument();
+  });
+});

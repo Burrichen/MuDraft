@@ -217,3 +217,58 @@ describe("Settings", () => {
     });
   });
 });
+
+describe("Settings on a portrait phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("lists grouped categories and leaves out the desktop-only options", async () => {
+    renderApp("/settings");
+    const names = [
+      "General",
+      "Appearance and interface",
+      "Ratings",
+      "Tags and genres",
+      "Artwork",
+      "Synchronisation",
+      "Storage and data",
+      "About MuDraft",
+    ];
+    for (const name of names) {
+      expect(await screen.findByRole("link", { name: new RegExp(`^${name}`) })).toBeInTheDocument();
+    }
+    expect(screen.queryByText("Collapse sidebar")).not.toBeInTheDocument();
+  });
+
+  it("opens a category on its own page and returns with back", async () => {
+    renderApp("/settings");
+    await userEvent.click(await screen.findByRole("link", { name: /^Storage and data/ }));
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Storage and data" }),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Copy path")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Back to Settings/ }));
+    expect(await screen.findByRole("link", { name: /^General/ })).toBeInTheDocument();
+  });
+
+  it("sets this phone's album layout without touching the desktop preference", async () => {
+    renderApp("/settings?section=appearance");
+    await userEvent.click(await screen.findByRole("button", { name: "Grid" }));
+    expect(window.localStorage.getItem("mudraft.mobileLayout")).toBe("grid");
+    expect(updatePreferences).not.toHaveBeenCalledWith(
+      expect.objectContaining({ albumLayout: expect.anything() as unknown }),
+    );
+  });
+});

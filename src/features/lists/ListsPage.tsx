@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
+import { useIsMobile } from "../../app/useIsMobile";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import { ProgressBar } from "../../components/ProgressBar";
 import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { useLibraryVersion } from "../../services/libraryEvents";
 import { createList, listLists, type ListSummary } from "../../services/lists";
+import { ActionSheet, MenuButton } from "../library/ActionSheet";
 import { ImportListDialog } from "./ImportListDialog";
 import { NameListDialog } from "./ListDialogs";
 import "./lists.css";
@@ -52,6 +54,8 @@ export function ListsPage() {
   const version = useLibraryVersion();
   const location = useLocation();
   const navigate = useNavigate();
+  const mobile = useIsMobile();
+  const [menu, setMenu] = useState(false);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [dialog, setDialog] = useState<{ kind: "new" | "import" | null; nonce: number }>({
@@ -84,7 +88,25 @@ export function ListsPage() {
     void navigate(`/lists/${id}`, { state: { from: location.pathname } });
   };
 
-  const actions = (
+  const actions = mobile ? (
+    <>
+      <Button
+        variant="primary"
+        onClick={() => {
+          show("new");
+        }}
+      >
+        New list
+      </Button>
+      <MenuButton
+        label="More list actions"
+        expanded={menu}
+        onOpen={() => {
+          setMenu(true);
+        }}
+      />
+    </>
+  ) : (
     <>
       <Button
         onClick={() => {
@@ -108,8 +130,28 @@ export function ListsPage() {
     <section>
       <PageHeader
         title="Lists"
-        description="Curated album lists. Albums in your Collection count as listened to."
+        {...(mobile
+          ? {}
+          : {
+              description: "Curated album lists. Albums in your Collection count as listened to.",
+            })}
         actions={actions}
+      />
+      <ActionSheet
+        open={menu}
+        title="Lists"
+        actions={[
+          {
+            key: "import",
+            label: "Import from web page",
+            onSelect: () => {
+              show("import");
+            },
+          },
+        ]}
+        onClose={() => {
+          setMenu(false);
+        }}
       />
       {load.kind === "loading" && <LoadingState label="Loading lists…" />}
       {load.kind === "error" && (

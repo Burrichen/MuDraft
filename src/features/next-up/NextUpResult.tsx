@@ -2,7 +2,9 @@ import { Link } from "react-router";
 import { AlbumCard } from "../../components/AlbumCard";
 import { Button } from "../../components/Button";
 import type { NextUpSlot } from "../../services/nextUp";
+import { useIsMobile } from "../../app/useIsMobile";
 import { toSummary } from "../albumSummary";
+import { NextUpRow } from "./NextUpRow";
 import { eligibilityMessage, explainMatch, METHOD_LABEL } from "./criteria";
 
 const albums = (n: number) => `${String(n)} more album${n === 1 ? "" : "s"}`;
@@ -27,6 +29,7 @@ export function NextUpResult({
   onRemove: () => void;
   onMarkListened: () => void;
 }) {
+  const mobile = useIsMobile();
   const { current: pick, session } = slot;
   const working = busy ? "Working…" : undefined;
   const poolHint = session && (
@@ -42,6 +45,19 @@ export function NextUpResult({
       Remove
     </Button>
   );
+
+  if (mobile) {
+    return (
+      <NextUpRow
+        slot={slot}
+        busy={busy}
+        onRoll={onRoll}
+        onChangeChoices={onChangeChoices}
+        onRemove={onRemove}
+        onMarkListened={onMarkListened}
+      />
+    );
+  }
 
   if (!pick) {
     return (

@@ -446,3 +446,141 @@ button.rating-chip::after {
 .rating-sheet-steps .button {
   min-width: 5.5rem;
 }
+
+.action-reason {
+  margin: 0;
+  padding: 0 var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.action-row[aria-disabled="true"] {
+  color: var(--text-subtle);
+  cursor: not-allowed;
+}
+
+/* ---------------------------------------------------------------- Next Up */
+
+.nu-row {
+  display: grid;
+  grid-template-columns: 4rem minmax(0, 1fr) auto;
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+  padding: var(--space-3) 0 var(--space-3) var(--space-1);
+  border-top: 1px solid var(--border);
+}
+
+.nu-row:not(:has(.nu-art)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.nu-art {
+  display: block;
+}
+
+.nu-art .artwork[data-size="row"] {
+  width: 4rem;
+}
+
+.nu-row-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.125rem;
+  min-width: 0;
+}
+
+.nu-title {
+  font-size: 0.9375rem;
+  font-weight: var(--weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.nu-title::after {
+  display: none;
+}
+
+.nu-listened {
+  margin-top: var(--space-2);
+}
+
+.nu-why {
+  grid-column: 1 / -1;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.nu-why summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  cursor: pointer;
+}
+
+.nu-why p {
+  margin: 0 0 var(--space-2);
+}
+
+/* ---------------------------------------------------------------- Lists */
+
+.shell[data-mobile="true"] .lists-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.shell[data-mobile="true"] .list-card {
+  padding: var(--space-3);
+}
+
+.shell[data-mobile="true"] .list-progress {
+  padding: var(--space-3);
+  gap: var(--space-1);
+}
+
+.shell[data-mobile="true"] .list-entries {
+  border: none;
+  background: none;
+}
+
+.list-entry-row {
+  grid-template-columns: 2rem minmax(0, 1fr) auto;
+  align-items: start;
+  padding: var(--space-2) 0;
+}
+
+.list-entry-row .list-entry-main {
+  align-items: flex-start;
+  gap: 0.125rem;
+}
+
+.list-entry-row .list-entry-rank {
+  padding-top: 0.125rem;
+}
+
+/* ---------------------------------------------------------------- Settings */
+
+.settings-category-text {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) 0;
+}
+
+.settings-category-text .setting-hint {
+  color: var(--text-muted);
+}
+
+/* On the phone a category page is the page: sections lose their heavy frames. */
+.shell[data-mobile="true"] .settings-list {
+  gap: var(--space-6);
+}
+
+.shell[data-mobile="true"] .settings-list .panel {
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.shell[data-mobile="true"] .setting-row {
+  min-height: 3rem;
+  align-items: center;
+}

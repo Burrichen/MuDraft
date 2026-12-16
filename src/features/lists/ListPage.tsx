@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { useBack } from "../../app/useBack";
+import { useIsMobile } from "../../app/useIsMobile";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import { ProgressBar } from "../../components/ProgressBar";
@@ -21,6 +22,7 @@ import {
   type ListDetail,
   type ListEntry,
 } from "../../services/lists";
+import { ActionSheet, MenuButton, type SheetAction } from "../library/ActionSheet";
 import { MatchDialog, type MatchChoice } from "../match/MatchDialog";
 import { ImportListDialog } from "./ImportListDialog";
 import { AddAlbumDialog, DeleteListDialog, NameListDialog } from "./ListDialogs";
@@ -103,6 +105,73 @@ function Entry({
   );
 }
 
+/** A phone row: rank, title, artist and year, status, and a ⋮ sheet for the actions. */
+function EntryRow({
+  entry,
+  from,
+  onAdd,
+  onRemove,
+}: {
+  entry: ListEntry;
+  from: string;
+  onAdd: () => void;
+  onRemove: () => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const actions: SheetAction[] = [
+    ...(addable(entry)
+      ? [
+          {
+            key: "add",
+            label: entry.status === "missing" ? "Add to Listen List…" : "Add to Listen List",
+            onSelect: onAdd,
+          },
+        ]
+      : []),
+    { key: "remove", label: "Remove from list", danger: true, onSelect: onRemove },
+  ];
+  return (
+    <li className="list-entry list-entry-row" data-status={entry.status}>
+      <span className="list-entry-rank">{entry.position}</span>
+      <span className="list-entry-main">
+        {entry.albumId ? (
+          <Link className="list-entry-title" to={`/albums/${entry.albumId}`} state={{ from }}>
+            {entry.title}
+          </Link>
+        ) : (
+          <span className="list-entry-title">{entry.title}</span>
+        )}
+        <span className="list-muted">
+          {entry.artistName}
+          {entry.year !== null && ` · ${String(entry.year)}`}
+        </span>
+        <span className="list-entry-status" data-status={entry.status}>
+          {STATUS_LABEL[entry.status]}
+        </span>
+      </span>
+      <MenuButton
+        label={`Actions for ${entry.title} by ${entry.artistName}`}
+        expanded={menu}
+        onOpen={() => {
+          setMenu(true);
+        }}
+      />
+      <ActionSheet
+        open={menu}
+        title={entry.title}
+        subtitle={entry.artistName}
+        {...(entry.albumId
+          ? { link: { to: `/albums/${entry.albumId}`, label: "Open album", from } }
+          : {})}
+        actions={actions}
+        onClose={() => {
+          setMenu(false);
+        }}
+      />
+    </li>
+  );
+}
+
 /** One list: progress, every album with its listened state, and the Listen List actions. */
 export function ListPage() {
   const { listId = "" } = useParams();
@@ -110,6 +179,8 @@ export function ListPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const back = useBack("/lists");
+  const mobile = useIsMobile();
+  const [menu, setMenu] = useState(false);
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [dialog, setDialog] = useState<{ kind: DialogKind | null; nonce: number }>({
@@ -203,9 +274,52 @@ export function ListPage() {
   }
 
   const { list } = load;
+  const EntryItem = mobile ? EntryRow : Entry;
   const { total, listened, onListenList } = list.progress;
   const toAdd = list.entries.filter(addable).length;
   const missing = list.entries.filter((e) => e.status === "missing").length;
+
+  const addUnlistened = () => {
+    void run(async () => listenListMessage(await addUnlistenedToListenList(list.id)));
+  };
+  const addUnlistenedReason =
+    toAdd === 0
+      ? total === 0
+        ? "This list has no albums yet."
+        : "Every album is already listened to or on your Listen List."
+      : undefined;
+  const menuActions: SheetAction[] = [
+    {
+      key: "add",
+      label: "Add album",
+      onSelect: () => {
+        show("add");
+      },
+    },
+    {
+      key: "import",
+      label: "Import from web page",
+      onSelect: () => {
+        show("import");
+      },
+    },
+    {
+      key: "rename",
+      label: "Rename",
+      onSelect: () => {
+        show("rename");
+      },
+    },
+    {
+      key: "delete",
+      label: "Delete list",
+      danger: true,
+      onSelect: () => {
+        show("delete");
+      },
+    },
+  ];
+  const percent = total > 0 ? Math.round((listened / total) * 100) : 0;
 
   return (
     <section>
@@ -218,61 +332,95 @@ export function ListPage() {
         }
         back={{ label: back.label, onBack: back.goBack }}
         actions={
-          <>
-            <Button
-              variant="primary"
-              disabledReason={
-                toAdd === 0
-                  ? total === 0
-                    ? "This list has no albums yet."
-                    : "Every album is already listened to or on your Listen List."
-                  : undefined
-              }
-              onClick={() => {
-                void run(async () => listenListMessage(await addUnlistenedToListenList(list.id)));
-              }}
-            >
-              Add unlistened to Listen List
-            </Button>
-            <Button
-              onClick={() => {
-                show("add");
-              }}
-            >
-              Add album
-            </Button>
-            <Button
-              onClick={() => {
-                show("import");
-              }}
-            >
-              Import from web page
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                show("rename");
-              }}
-            >
-              Rename
-            </Button>
-            <Button
-              variant="ghost"
-              onClick={() => {
-                show("delete");
-              }}
-            >
-              Delete list
-            </Button>
-          </>
+          mobile ? (
+            <>
+              <Button
+                variant="primary"
+                disabledReason={addUnlistenedReason}
+                onClick={addUnlistened}
+              >
+                Add unlistened to Listen List
+              </Button>
+              <MenuButton
+                label="List actions"
+                expanded={menu}
+                onOpen={() => {
+                  setMenu(true);
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <Button
+                variant="primary"
+                disabledReason={
+                  toAdd === 0
+                    ? total === 0
+                      ? "This list has no albums yet."
+                      : "Every album is already listened to or on your Listen List."
+                    : undefined
+                }
+                onClick={() => {
+                  void run(async () => listenListMessage(await addUnlistenedToListenList(list.id)));
+                }}
+              >
+                Add unlistened to Listen List
+              </Button>
+              <Button
+                onClick={() => {
+                  show("add");
+                }}
+              >
+                Add album
+              </Button>
+              <Button
+                onClick={() => {
+                  show("import");
+                }}
+              >
+                Import from web page
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  show("rename");
+                }}
+              >
+                Rename
+              </Button>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  show("delete");
+                }}
+              >
+                Delete list
+              </Button>
+            </>
+          )
         }
+      />
+      <ActionSheet
+        open={menu}
+        title={list.name}
+        actions={menuActions}
+        onClose={() => {
+          setMenu(false);
+        }}
       />
       <div className="panel list-progress">
         <ProgressBar label="Listened" value={listened} max={total} />
-        <p className="list-muted">
-          Albums in your Collection count as listened. Albums only on your Listen List
-          {onListenList > 0 ? ` (${String(onListenList)} here)` : ""} don’t count yet.
-        </p>
+        {mobile ? (
+          <p className="list-muted">
+            {listened} of {total} listened · {percent}%
+            {onListenList > 0 ? ` · ${String(onListenList)} on your Listen List` : ""}
+          </p>
+        ) : (
+          <p className="list-muted">
+            Albums in your Collection count as listened. Albums only on your Listen List
+            {onListenList > 0 ? ` (${String(onListenList)} here)` : ""} don’t count yet.
+          </p>
+        )}
         {missing > 0 && (
           <div className="list-missing">
             <p className="list-muted">
@@ -304,7 +452,7 @@ export function ListPage() {
       ) : (
         <ol className="list-entries" aria-label={`Albums in ${list.name}`}>
           {list.entries.map((entry) => (
-            <Entry
+            <EntryItem
               key={entry.id}
               entry={entry}
               from={location.pathname}

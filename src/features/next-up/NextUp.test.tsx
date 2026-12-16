@@ -670,3 +670,51 @@ describe("Make Next Up", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("Next Up on a portrait phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("shows each slot as a compact row with a one-line reason, the count, and Mark listened", async () => {
+    vi.mocked(nextUpState).mockResolvedValue(
+      state([{ slot: 1, current: pick(), session: POOL }, SECOND]),
+    );
+    renderApp("/next-up");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Next Up · 2/5" }),
+    ).toBeInTheDocument();
+    const first = slotCard("Kind of Blue");
+    expect(within(first).getByText("Picked by Guided Recommendation")).toBeInTheDocument();
+    expect(within(first).getByRole("button", { name: "Mark listened" })).toBeInTheDocument();
+    expect(within(slotCard("Bitches Brew")).getByText("Chosen by you")).toBeInTheDocument();
+    // The long explanation and the desktop button row are not on the row.
+    expect(within(first).queryByRole("button", { name: "Reroll" })).not.toBeInTheDocument();
+    expect(within(first).queryByRole("button", { name: "Change Choices" })).not.toBeInTheDocument();
+  });
+
+  it("keeps Reroll, Change Choices and Remove in the sheet, explaining a disabled Reroll", async () => {
+    vi.mocked(nextUpState).mockResolvedValue(state([SECOND]));
+    renderApp("/next-up");
+    await userEvent.click(await screen.findByRole("button", { name: "Actions for Bitches Brew" }));
+    const sheet = screen.getByRole("dialog", { name: "Bitches Brew" });
+    const reroll = within(sheet).getByRole("button", { name: "Reroll" });
+    expect(reroll).toHaveAttribute("aria-disabled", "true");
+    expect(within(sheet).getByText(/no method to reroll with/)).toBeInTheDocument();
+    await userEvent.click(reroll);
+    expect(rollNextUp).not.toHaveBeenCalled();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Remove from Next Up" }));
+    expect(clearNextUp).toHaveBeenCalledWith(2);
+  });
+});

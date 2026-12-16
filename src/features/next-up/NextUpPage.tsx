@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
+import { useIsMobile } from "../../app/useIsMobile";
 import { Button } from "../../components/Button";
 import { PageHeader } from "../../components/PageHeader";
 import { ErrorState, LoadingState } from "../../components/States";
@@ -45,6 +46,7 @@ function errorInfo(err: unknown) {
  * navigation and restarts until you reroll, change, remove, or listen to them.
  */
 export function NextUpPage() {
+  const mobile = useIsMobile();
   const version = useLibraryVersion();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [reload, setReload] = useState(0);
@@ -167,8 +169,16 @@ export function NextUpPage() {
   return (
     <section className="next-up-page">
       <PageHeader
-        title="Next Up"
-        description={`Up to ${String(maxSlots)} albums to listen to next, each picked its own way from your Listen List.`}
+        title={
+          mobile && chooserSlot === null && slots.length > 0
+            ? `Next Up · ${String(slots.length)}/${String(maxSlots)}`
+            : "Next Up"
+        }
+        {...(mobile
+          ? {}
+          : {
+              description: `Up to ${String(maxSlots)} albums to listen to next, each picked its own way from your Listen List.`,
+            })}
         {...(actions ? { actions } : {})}
       />
       {undo && (
