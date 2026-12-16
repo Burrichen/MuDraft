@@ -271,7 +271,10 @@ export async function fetchArtworkMany(
     (requestId) => callNative("artwork_fetch_many", { requestId, editionIds }),
     signal,
   );
-  return typeof raw === "number" ? raw : 0;
+  const done = typeof raw === "number" ? raw : 0;
+  // Covers that just arrived show up without waiting for the next visit.
+  if (done > 0) notifyLibraryChanged();
+  return done;
 }
 
 /** Opens a native image picker; null when cancelled. */

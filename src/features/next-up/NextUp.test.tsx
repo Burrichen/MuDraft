@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { albumDetail } from "../../services/album";
+import { albumDetail, artworkPreference, fetchArtworkMany } from "../../services/album";
 import { listLibrary, listTags, type ListItem } from "../../services/library";
 import { logListen, undoLog, type Logged } from "../../services/listening";
 import {
@@ -46,6 +46,7 @@ vi.mock("../../services/album", async (importOriginal) => ({
   artworkPreference: vi.fn(() =>
     Promise.resolve({ allowed: false, cache: { files: 0, bytes: 0 } }),
   ),
+  fetchArtworkMany: vi.fn(() => Promise.resolve(0)),
 }));
 vi.mock("../../services/preferences", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/preferences")>()),
@@ -280,6 +281,33 @@ describe("criteria", () => {
 });
 
 describe("Next Up page", () => {
+  it("downloads a missing cover for a pick, but only when artwork downloads are allowed", async () => {
+    const user = userEvent.setup();
+    renderApp("/next-up");
+    await user.click(await screen.findByRole("button", { name: "Completely Random" }));
+    await screen.findByRole("heading", { name: "Your Next Up" });
+    // Downloads are off by default: nothing is fetched.
+    expect(fetchArtworkMany).not.toHaveBeenCalled();
+  });
+
+  it("fetches the cover of a pick that has none once downloads are allowed", async () => {
+    vi.mocked(artworkPreference).mockResolvedValue({
+      allowed: true,
+      cache: { files: 0, bytes: 0 },
+    });
+    const user = userEvent.setup();
+    renderApp("/next-up");
+    await user.click(await screen.findByRole("button", { name: "Completely Random" }));
+    await screen.findByRole("heading", { name: "Your Next Up" });
+    await waitFor(() => {
+      expect(fetchArtworkMany).toHaveBeenCalledWith([pick().editionId], expect.anything());
+    });
+    vi.mocked(artworkPreference).mockResolvedValue({
+      allowed: false,
+      cache: { files: 0, bytes: 0 },
+    });
+  });
+
   it("offers the three methods; random modes pick immediately", async () => {
     const user = userEvent.setup();
     renderApp("/next-up");

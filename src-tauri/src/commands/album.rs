@@ -295,11 +295,19 @@ pub async fn artwork_fetch_many(
     let guard = service.requests().begin(&request_id)?;
     let mut seen = HashSet::new();
     let mut done = 0;
-    for id in edition_ids
+    // Skip editions that were already tried or have art, so they don't use up the batch limit
+    // and leave later albums without covers.
+    let wanted: Vec<&String> = edition_ids
         .iter()
         .filter(|id| seen.insert(id.as_str()))
+        .filter(|id| {
+            state
+                .with_db(|db| db.read(|c| crate::artwork::needs_download(c, id)))
+                .unwrap_or(true)
+        })
         .take(MAX_FETCH_BATCH)
-    {
+        .collect();
+    for id in wanted {
         match art.fetch(&state, id, &guard.token).await {
             Ok(_) => done += 1,
             Err(AppError::NotFound { .. }) => {}

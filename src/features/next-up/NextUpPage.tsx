@@ -19,6 +19,7 @@ import {
 } from "../../services/nextUp";
 import { ListenDialog } from "../listening/ListenDialog";
 import { loggedMessage } from "../listening/loggedMessage";
+import { useMissingArtwork } from "../useMissingArtwork";
 import { ALL_AGNOSTIC, emptyMessage, fromMethod, type Selection } from "./criteria";
 import { MethodChooser } from "./MethodChooser";
 import { NextUpResult } from "./NextUpResult";
@@ -73,6 +74,14 @@ export function NextUpPage() {
       cancelled = true;
     };
   }, [version, reload]);
+
+  useMissingArtwork(
+    load.kind === "ready"
+      ? load.state.slots.flatMap((s) =>
+          s.current && !s.current.item.artwork ? [s.current.item.editionId] : [],
+        )
+      : [],
+  );
 
   const act = async (task: () => Promise<void>) => {
     setBusy(true);

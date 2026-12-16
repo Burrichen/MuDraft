@@ -714,6 +714,36 @@ describe("album page on a portrait phone", () => {
     expect(setTrackRating).toHaveBeenLastCalledWith("t2", 0);
   });
 
+  it("shows a tapped rating and heart at once, before the save returns", async () => {
+    vi.mocked(setTrackRating).mockReturnValueOnce(new Promise(() => undefined));
+    vi.mocked(setFavourite).mockReturnValueOnce(new Promise(() => undefined));
+    renderApp(`/albums/${ALBUM}`);
+    await screen.findByRole("region", { name: "Overall rating" });
+    const lucky = within(row("Lucky"));
+    expect(lucky.getByRole("button", { name: "3 stars" })).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(lucky.getByRole("button", { name: "3 stars" }));
+    expect(lucky.getByRole("button", { name: "3 stars" })).toHaveAttribute("aria-pressed", "true");
+    const like = within(row("Lucky")).getByRole("button", { name: "Like: Lucky" });
+    expect(like).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(like);
+    expect(within(row("Lucky")).getByRole("button", { name: "Like: Lucky" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+  });
+
+  it("puts a rating back and explains when the save fails", async () => {
+    vi.mocked(setTrackRating).mockRejectedValueOnce(
+      new NativeError("storage_unavailable", "disk full"),
+    );
+    renderApp(`/albums/${ALBUM}`);
+    await screen.findByRole("region", { name: "Overall rating" });
+    const lucky = within(row("Lucky"));
+    await userEvent.click(lucky.getByRole("button", { name: "3 stars" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("disk full");
+    expect(lucky.getByRole("button", { name: "3 stars" })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("pins a slim rating summary only once the main rating has scrolled away, and keeps it in step", async () => {
     let notify: (visible: boolean) => void = () => undefined;
     vi.stubGlobal(
