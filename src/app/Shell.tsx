@@ -11,6 +11,7 @@ import { BOTTOM_NAV_ITEMS, isUnderMore, MORE_PATH, NAV_ITEMS } from "./navigatio
 import { usePreferences } from "./preferencesContext";
 import { useMediaQuery } from "./useMediaQuery";
 import { useIsMobile } from "./useIsMobile";
+import { useScrollRestoration } from "./useScrollRestoration";
 import "./shell.css";
 import "./mobile.css";
 
@@ -26,6 +27,7 @@ export function Shell() {
   const compact = narrow || prefs.sidebarCollapsed;
   const mainRef = useRef<HTMLElement>(null);
   const firstRender = useRef(true);
+  useScrollRestoration(mainRef, mobile);
 
   // Remember where the user is so a restart reopens the same page. Each path is requested
   // once per visit, so a failed save (which reverts lastRoute) cannot retry in a loop.

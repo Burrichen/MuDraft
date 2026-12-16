@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   addEdition,
@@ -21,6 +21,7 @@ import { resetAlbumGenres, setAlbumGenres } from "../../services/metadata";
 import { renderApp } from "../../test/renderApp";
 import { NativeError } from "../../transport/native";
 import { setAlbumRating, setFavourite, setReview, setTrackRating } from "../../services/ratings";
+import { nextRating } from "./phone/helpers";
 import { runtimeText } from "./runtime";
 
 vi.mock("../../services/album", async (importOriginal) => ({
@@ -643,5 +644,192 @@ describe("runtimeText", () => {
       "150 tracks · 1:15:00",
     );
     expect(runtimeText({ knownMs: 0, unknownTracks: 0, trackCount: 0 })).toBe("No tracklist");
+  });
+});
+
+describe("album page on a portrait phone", () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => ({
+        matches: true,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+      })),
+    );
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const row = (title: string) => screen.getByRole("listitem", { name: title });
+
+  it("puts the rating and the tracklist first and the housekeeping after", async () => {
+    renderApp(`/albums/${ALBUM}`);
+    const rating = await screen.findByRole("region", { name: "Overall rating" });
+    const tracks = screen.getByRole("heading", { name: "Tracklist" });
+    const review = screen.getByRole("button", { name: /Review and notes/ });
+    const before = (a: Node, b: Node) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(before(rating, tracks)).toBe(true);
+    expect(before(tracks, review)).toBe(true);
+    expect(before(row("Lucky (live)"), review)).toBe(true);
+    // The row of desktop buttons is gone from the page; they live in the ⋮ sheet.
+    for (const name of ["Edit details", "Refresh Details", "Remove from Collection"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+    expect(screen.getByRole("heading", { level: 1, name: "OK Computer" })).toBeInTheDocument();
+  });
+
+  it("shows the effective rating, whether it is calculated, and how many tracks feed it", async () => {
+    renderApp(`/albums/${ALBUM}`);
+    const rating = await screen.findByRole("region", { name: "Overall rating" });
+    expect(within(rating).getByText("4 / 5")).toBeInTheDocument();
+    expect(within(rating).getByText("Calculated")).toBeInTheDocument();
+    expect(within(rating).getByText("1 of 3 tracks rated")).toBeInTheDocument();
+  });
+
+  it("says a Collection album has no listen logged, rather than that it was never heard", async () => {
+    renderApp(`/albums/${ALBUM}`);
+    expect(
+      await screen.findByText("In your Collection · no listen logged yet"),
+    ).toBeInTheDocument();
+  });
+
+  it("rates a track with one tap, then a half star, then clears it; zero is in the sheet", async () => {
+    renderApp(`/albums/${ALBUM}`);
+    await screen.findByRole("region", { name: "Overall rating" });
+    await userEvent.click(within(row("Lucky")).getByRole("button", { name: "3 stars" }));
+    expect(setTrackRating).toHaveBeenLastCalledWith("t2", 6);
+    // Airbag is 4 stars (8): the same star again is a half star (7).
+    await userEvent.click(within(row("Airbag")).getByRole("button", { name: "4 stars" }));
+    expect(setTrackRating).toHaveBeenLastCalledWith("t1", 7);
+
+    await userEvent.click(
+      within(row("Lucky")).getByRole("button", { name: /Rating for Lucky: .*Open rating options/ }),
+    );
+    const sheet = screen.getByRole("dialog", { name: "Rate Lucky" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Rate 0 stars" }));
+    expect(setTrackRating).toHaveBeenLastCalledWith("t2", 0);
+  });
+
+  it("pins a slim rating summary only once the main rating has scrolled away, and keeps it in step", async () => {
+    let notify: (visible: boolean) => void = () => undefined;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
+          notify = (visible) => {
+            cb([{ isIntersecting: visible }]);
+          };
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    renderApp(`/albums/${ALBUM}`);
+    await screen.findByRole("region", { name: "Overall rating" });
+    const bar = () => document.querySelector(".ap-sticky");
+    expect(bar()).toHaveAttribute("data-visible", "false");
+    act(() => {
+      notify(false);
+    });
+    expect(bar()).toHaveAttribute("data-visible", "true");
+    expect(bar()).toHaveTextContent("OK Computer");
+    expect(bar()).toHaveTextContent("4");
+    expect(bar()).toHaveTextContent("1 of 3 rated");
+    act(() => {
+      notify(true);
+    });
+    expect(bar()).toHaveAttribute("data-visible", "false");
+  });
+
+  it("keeps the heart independent of the rating", async () => {
+    vi.mocked(setTrackRating).mockClear();
+    renderApp(`/albums/${ALBUM}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Like: Airbag" }));
+    expect(setFavourite).toHaveBeenLastCalledWith("t1", false);
+    expect(setTrackRating).not.toHaveBeenCalled();
+  });
+
+  it("returns to the calculated rating by clearing the album override", async () => {
+    vi.mocked(albumDetail).mockResolvedValue(
+      detail({
+        rating: {
+          effective: 7,
+          source: "explicit",
+          explicit: 7,
+          calculated: 8,
+          ratedTracks: 1,
+          totalTracks: 3,
+        },
+      }),
+    );
+    renderApp(`/albums/${ALBUM}`);
+    const rating = await screen.findByRole("region", { name: "Overall rating" });
+    expect(within(rating).getByText("Set by you")).toBeInTheDocument();
+    await userEvent.click(within(rating).getByRole("button", { name: "Edit overall rating" }));
+    const sheet = screen.getByRole("dialog", { name: "Overall rating" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Use calculated rating" }));
+    expect(setAlbumRating).toHaveBeenLastCalledWith(DLX, null);
+  });
+
+  it("switches edition from the selector next to the heading", async () => {
+    const { router } = renderApp(`/albums/${ALBUM}`);
+    await userEvent.click(await screen.findByRole("button", { name: /Deluxe/ }));
+    const sheet = screen.getByRole("dialog", { name: "Editions" });
+    expect(within(sheet).getByRole("button", { name: "Deluxe (showing)" })).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole("button", { name: "Show Standard" }));
+    expect(router.state.location.search).toBe(`?edition=${STD}`);
+  });
+
+  it("keeps every management action reachable in the ⋮ sheet", async () => {
+    renderApp(`/albums/${ALBUM}`);
+    await userEvent.click(await screen.findByRole("button", { name: "Album actions" }));
+    const sheet = screen.getByRole("dialog", { name: "OK Computer" });
+    for (const name of [
+      "Add to Next Up",
+      "Edit details",
+      "Refresh details",
+      "Edit review",
+      "Edit genres",
+      "Manage tags",
+      "Replace artwork…",
+      "Remove from Collection",
+    ]) {
+      expect(within(sheet).getByRole("button", { name })).toBeInTheDocument();
+    }
+    await userEvent.click(within(sheet).getByRole("button", { name: "Remove from Collection" }));
+    expect(removeFromCollection).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "Remove from Collection?" })).toBeInTheDocument();
+  });
+
+  it("keeps the review closed until asked, and says when it has unsaved changes", async () => {
+    vi.mocked(albumDetail).mockResolvedValue(detail({ review: "Old note" }));
+    renderApp(`/albums/${ALBUM}`);
+    const head = await screen.findByRole("button", { name: /Review and notes/ });
+    expect(head).toHaveAttribute("aria-expanded", "false");
+    expect(head).toHaveTextContent("Old note");
+    await userEvent.click(head);
+    const notes = screen.getByRole("textbox", { name: "Review and notes" });
+    expect(screen.getByRole("button", { name: "Save notes" })).toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    await userEvent.type(notes, " plus more");
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save notes" }));
+    expect(setReview).toHaveBeenLastCalledWith(DLX, "Old note plus more");
+  });
+});
+
+describe("tap-to-rate", () => {
+  it("cycles whole star, half star, then unrated on the same star", () => {
+    expect(nextRating(null, 4)).toBe(8);
+    expect(nextRating(8, 4)).toBe(7);
+    expect(nextRating(7, 4)).toBeNull();
+    expect(nextRating(0, 3)).toBe(6);
+    expect(nextRating(10, 2)).toBe(4);
   });
 });

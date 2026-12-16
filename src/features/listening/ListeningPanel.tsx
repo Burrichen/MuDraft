@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { createPortal } from "react-dom";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { UndoBanner } from "../../components/UndoBanner";
@@ -36,7 +37,18 @@ function scope(l: ListenView): string {
 type Undo = { message: string; run: () => Promise<void> };
 
 /** Album page listening history: log, correct, delete, each with immediate undo. */
-export function ListeningPanel({ detail }: { detail: AlbumDetail }) {
+export function ListeningPanel({
+  detail,
+  phone,
+}: {
+  detail: AlbumDetail;
+  /**
+   * Phone layout: a compact block here (the action, a one-line status, any undo), with the
+   * history drawn into `historyTarget` further down the page. One component keeps one set of
+   * listening state, dialogs and undo.
+   */
+  phone?: { historyTarget: HTMLElement | null; status: string };
+}) {
   const ids = { date: useId(), unknown: useId(), kind: useId() };
   const [dialog, setDialog] = useState(false);
   const [undo, setUndo] = useState<Undo | null>(null);
@@ -68,24 +80,98 @@ export function ListeningPanel({ detail }: { detail: AlbumDetail }) {
     draft.listenedOn !== null &&
     (draft.listenedOn > today || !/^\d{4}-\d{2}-\d{2}$/.test(draft.listenedOn));
 
+  const history = detail.listening.listens.length > 0 && (
+    <ul className="listen-list" aria-label="Listens">
+      {detail.listening.listens.map((l) => (
+        <li key={l.id} className="listen-row">
+          <span>
+            <strong>{l.listenedOn ? formatCalendarDate(l.listenedOn) : "Date unknown"}</strong> ·{" "}
+            {KIND_LABEL[l.kind]} · {scope(l)} · {l.editionName}
+            {l.fromNextUp && <span className="edition-badge">From Next Up</span>}
+          </span>
+          <span className="page-actions">
+            {l.coverage === "unknown" && l.editionTracks > 0 && (
+              <Button
+                variant="ghost"
+                className="button-small"
+                onClick={() => {
+                  setConfirming(l);
+                }}
+              >
+                Count tracks as listened…
+              </Button>
+            )}
+            <Button
+              variant="ghost"
+              className="button-small"
+              aria-label={`Edit listen from ${l.listenedOn ?? "an unknown date"}`}
+              onClick={() => {
+                setEditing(l);
+                setDraft({ listenedOn: l.listenedOn, kind: l.kind });
+              }}
+            >
+              Edit
+            </Button>
+            <Button
+              variant="ghost"
+              className="button-small"
+              aria-label={`Delete listen from ${l.listenedOn ?? "an unknown date"}`}
+              onClick={() => {
+                act(async () => {
+                  await deleteListen(l.id);
+                  return { message: "Listen deleted.", run: () => restoreListen(l.id) };
+                });
+              }}
+            >
+              Delete
+            </Button>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+
   return (
-    <section className="panel section album-section" aria-labelledby="album-listening">
-      <div className="toolbar">
-        <h2 id="album-listening" className="section-title">
-          Listening
-        </h2>
-        <div className="page-actions">
+    <section
+      className={phone ? "listening-phone" : "panel section album-section"}
+      aria-labelledby="album-listening"
+    >
+      {phone ? (
+        <>
+          <h2 id="album-listening" className="visually-hidden">
+            Listening
+          </h2>
           <Button
             variant="primary"
+            className="listening-phone-button"
             onClick={() => {
               setDialog(true);
             }}
           >
             Mark album listened
           </Button>
-        </div>
-      </div>
-      <p>{describeListening(detail.listening.summary)}</p>
+          <p className="setting-hint">{phone.status}</p>
+        </>
+      ) : (
+        <>
+          <div className="toolbar">
+            <h2 id="album-listening" className="section-title">
+              Listening
+            </h2>
+            <div className="page-actions">
+              <Button
+                variant="primary"
+                onClick={() => {
+                  setDialog(true);
+                }}
+              >
+                Mark album listened
+              </Button>
+            </div>
+          </div>
+          <p>{describeListening(detail.listening.summary)}</p>
+        </>
+      )}
       {undo && (
         <UndoBanner
           message={undo.message}
@@ -100,56 +186,7 @@ export function ListeningPanel({ detail }: { detail: AlbumDetail }) {
           {error}
         </p>
       )}
-      {detail.listening.listens.length > 0 && (
-        <ul className="listen-list" aria-label="Listens">
-          {detail.listening.listens.map((l) => (
-            <li key={l.id} className="listen-row">
-              <span>
-                <strong>{l.listenedOn ? formatCalendarDate(l.listenedOn) : "Date unknown"}</strong>{" "}
-                · {KIND_LABEL[l.kind]} · {scope(l)} · {l.editionName}
-                {l.fromNextUp && <span className="edition-badge">From Next Up</span>}
-              </span>
-              <span className="page-actions">
-                {l.coverage === "unknown" && l.editionTracks > 0 && (
-                  <Button
-                    variant="ghost"
-                    className="button-small"
-                    onClick={() => {
-                      setConfirming(l);
-                    }}
-                  >
-                    Count tracks as listened…
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  className="button-small"
-                  aria-label={`Edit listen from ${l.listenedOn ?? "an unknown date"}`}
-                  onClick={() => {
-                    setEditing(l);
-                    setDraft({ listenedOn: l.listenedOn, kind: l.kind });
-                  }}
-                >
-                  Edit
-                </Button>
-                <Button
-                  variant="ghost"
-                  className="button-small"
-                  aria-label={`Delete listen from ${l.listenedOn ?? "an unknown date"}`}
-                  onClick={() => {
-                    act(async () => {
-                      await deleteListen(l.id);
-                      return { message: "Listen deleted.", run: () => restoreListen(l.id) };
-                    });
-                  }}
-                >
-                  Delete
-                </Button>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      {phone ? phone.historyTarget && createPortal(history, phone.historyTarget) : history}
 
       {dialog && edition && (
         <ListenDialog

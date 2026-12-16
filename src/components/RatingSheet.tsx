@@ -14,12 +14,20 @@ export function RatingSheet({
   open,
   title,
   value,
+  note,
+  clearLabel = "Clear rating",
+  clearReason,
   onChange,
   onClose,
 }: {
   open: boolean;
   title: string;
   value: HalfStars;
+  /** Extra context under the value, e.g. what an unrated album falls back to. */
+  note?: string | undefined;
+  clearLabel?: string;
+  /** Overrides the default reason shown when there is nothing to clear. */
+  clearReason?: string;
   onChange: (value: HalfStars) => void;
   onClose: () => void;
 }) {
@@ -47,6 +55,7 @@ export function RatingSheet({
         <p className="rating-sheet-value" role="status">
           {formatRating(value)}
         </p>
+        {note && <p className="rating-sheet-note">{note}</p>}
         <div className="rating-sheet-stars" role="group" aria-label="Whole stars">
           {[1, 2, 3, 4, 5].map((n) => {
             const fill = fillOf(value, n - 1);
@@ -100,12 +109,14 @@ export function RatingSheet({
           </Button>
           <Button
             variant="ghost"
-            disabledReason={value === null ? "There is no rating to clear." : undefined}
+            disabledReason={
+              value === null ? (clearReason ?? "There is no rating to clear.") : undefined
+            }
             onClick={() => {
               set(null);
             }}
           >
-            Clear rating
+            {clearLabel}
           </Button>
         </div>
       </div>

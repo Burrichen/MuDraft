@@ -2,12 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { usePreferences } from "../../app/preferencesContext";
 import { useBack } from "../../app/useBack";
+import { useIsMobile } from "../../app/useIsMobile";
 import { Artwork } from "../../components/Artwork";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { PageHeader } from "../../components/PageHeader";
 import { useMakeNextUp } from "../next-up/useMakeNextUp";
 import { Popover } from "../../components/Popover";
+import { Toast } from "../../components/Toast";
+import type { SheetAction } from "../library/ActionSheet";
 import { ErrorState, LoadingState } from "../../components/States";
 import { TagChip } from "../../components/TagChip";
 import {
@@ -35,6 +38,7 @@ import { markListenListTrack } from "../../services/listening";
 import { setFavourite, setTrackRating } from "../../services/ratings";
 import { ListeningPanel } from "../listening/ListeningPanel";
 import { RatingPanel } from "./RatingPanel";
+import { PhoneAlbum } from "./phone/PhoneAlbum";
 import { runtimeText } from "./runtime";
 import { TrackHighlights } from "./TrackHighlights";
 import { Tracklist } from "./Tracklist";
@@ -62,6 +66,8 @@ export function AlbumPage() {
   const editionParam = params.get("edition");
   const { label, goBack } = useBack("/listen-list");
   const { prefs } = usePreferences();
+  const mobile = useIsMobile();
+  const [reviewOpen, setReviewOpen] = useState(false);
   const makeNextUp = useMakeNextUp();
   const version = useLibraryVersion();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -171,352 +177,592 @@ export function AlbumPage() {
     edition && (detail.editions.length > 1 || edition.name.toLowerCase() !== "standard");
   const editionYear = edition?.releaseDate.year;
 
+  const doRefresh = () =>
+    void run(async () => {
+      setRefreshing(true);
+      try {
+        const out = await refreshAlbum(detail.albumId, detail.editionId);
+        const kept =
+          out.lockedFieldsKept.length > 0
+            ? ` Your edits were kept (${out.lockedFieldsKept.join(", ")}).`
+            : "";
+        const retained =
+          out.retainedTracks > 0
+            ? ` ${String(out.retainedTracks)} rated or listened tracks no longer listed online were kept.`
+            : "";
+        return `Details refreshed.${kept}${retained}`;
+      } finally {
+        setRefreshing(false);
+      }
+    });
+  const doResetGenres = () =>
+    void run(async () => {
+      const genres = await resetAlbumGenres(detail.albumId);
+      if (genres.length > 0) return `Genres reset to ${genres.join(" · ")}.`;
+      return linked
+        ? "Genres reset. The online metadata has no genres MuDraft can use for this album."
+        : "Genres cleared. This album isn’t linked to online metadata, so there are no defaults.";
+    });
+  const rateTrack = (trackId: string, v: number | null) => {
+    setActionError(null);
+    setTrackRating(trackId, v).catch((err: unknown) => {
+      setActionError(errorInfo(err).message);
+    });
+  };
+  const likeTrack = (trackId: string, favourite: boolean) => {
+    setActionError(null);
+    setFavourite(trackId, favourite).catch((err: unknown) => {
+      setActionError(errorInfo(err).message);
+    });
+  };
+  const markTrack = edition?.onListenList
+    ? (trackId: string, marked: boolean) => {
+        setActionError(null);
+        markListenListTrack(trackId, marked).catch((err: unknown) => {
+          setActionError(errorInfo(err).message);
+        });
+      }
+    : undefined;
+
+  // Phone: everything that used to be a row of buttons lives in two sheets.
+  const menuActions: SheetAction[] = [
+    ...(listEdition
+      ? [
+          {
+            key: "next-up",
+            label: "Add to Next Up",
+            onSelect: () => {
+              makeNextUp.start(listEdition.id, detail.title);
+            },
+          },
+        ]
+      : []),
+    {
+      key: "edit",
+      label: "Edit details",
+      onSelect: () => {
+        setEditing(true);
+      },
+    },
+    {
+      key: "refresh",
+      label: "Refresh details",
+      disabledReason: !linked
+        ? "This album isn’t linked to online metadata."
+        : refreshing
+          ? "Refreshing…"
+          : undefined,
+      onSelect: doRefresh,
+    },
+    {
+      key: "review",
+      label: "Edit review",
+      onSelect: () => {
+        setReviewOpen(true);
+      },
+    },
+    {
+      key: "genres",
+      label: "Edit genres",
+      onSelect: () => {
+        setEditingGenres(true);
+      },
+    },
+    {
+      key: "tags",
+      label: "Manage tags",
+      onSelect: () => {
+        setTagsOpen(true);
+      },
+    },
+    {
+      key: "replace-art",
+      label: "Replace artwork…",
+      onSelect: () =>
+        void run(async () =>
+          (await replaceArtwork(detail.editionId)) ? "Artwork replaced." : null,
+        ),
+    },
+    ...(art.current
+      ? [
+          {
+            key: "remove-art",
+            label: "Remove artwork",
+            onSelect: () =>
+              void run(async () => {
+                await removeArtwork(detail.editionId);
+                return "Artwork removed. It won’t be downloaded again unless you restore it.";
+              }),
+          },
+        ]
+      : []),
+    ...(art.removed || art.current?.source === "local"
+      ? [
+          {
+            key: "restore-art",
+            label: "Restore default artwork",
+            onSelect: () =>
+              void run(async () => {
+                await restoreArtwork(detail.editionId);
+                return "Artwork restored.";
+              }),
+          },
+        ]
+      : []),
+    ...(inCollection
+      ? [
+          {
+            key: "remove",
+            label: "Remove from Collection",
+            danger: true,
+            onSelect: () => {
+              setConfirmingRemove(true);
+            },
+          },
+        ]
+      : []),
+  ];
+  const editionActions: SheetAction[] = [
+    ...detail.editions.map((e) => ({
+      key: `show-${e.id}`,
+      label: e.id === detail.editionId ? `${e.name} (showing)` : `Show ${e.name}`,
+      onSelect: () => {
+        if (e.id !== detail.editionId) setParams({ edition: e.id }, { replace: true });
+      },
+    })),
+    ...(edition
+      ? [
+          {
+            key: "rename",
+            label: `Rename “${edition.name}”`,
+            onSelect: () => {
+              setRenaming(edition);
+              setNewName(edition.name);
+            },
+          },
+          ...(listEdition && !edition.onListenList
+            ? [
+                {
+                  key: "use",
+                  label: `Use “${edition.name}” on Listen List…`,
+                  onSelect: () => {
+                    setSwitching(edition.id);
+                  },
+                },
+              ]
+            : []),
+          ...(detail.editions.length > 1
+            ? [
+                {
+                  key: "delete",
+                  label: `Delete “${edition.name}”`,
+                  danger: true,
+                  onSelect: () => {
+                    setDeleting(edition);
+                  },
+                },
+              ]
+            : []),
+        ]
+      : []),
+    {
+      key: "add",
+      label: "Add another edition…",
+      disabledReason: linked
+        ? undefined
+        : "Editions come from online metadata; this album isn’t linked.",
+      onSelect: () => {
+        setAdding(true);
+      },
+    },
+  ];
+
   return (
     <section className="album-page">
-      <PageHeader
-        title={detail.title}
-        back={{ label, onBack: goBack }}
-        actions={
-          <>
-            {listEdition && (
-              <Button
-                onClick={() => {
-                  makeNextUp.start(listEdition.id, detail.title);
-                }}
-              >
-                Add to Next Up
-              </Button>
-            )}
-            <Button
-              onClick={() => {
-                setEditing(true);
-              }}
-            >
-              Edit details
-            </Button>
-            {inCollection && (
-              <Button
-                onClick={() => {
-                  setConfirmingRemove(true);
-                }}
-              >
-                Remove from Collection
-              </Button>
-            )}
-            <Button
-              disabledReason={
-                !linked
-                  ? "This album isn’t linked to online metadata."
-                  : refreshing
-                    ? "Refreshing…"
-                    : undefined
-              }
-              onClick={() =>
-                void run(async () => {
-                  setRefreshing(true);
-                  try {
-                    const out = await refreshAlbum(detail.albumId, detail.editionId);
-                    const kept =
-                      out.lockedFieldsKept.length > 0
-                        ? ` Your edits were kept (${out.lockedFieldsKept.join(", ")}).`
-                        : "";
-                    const retained =
-                      out.retainedTracks > 0
-                        ? ` ${String(out.retainedTracks)} rated or listened tracks no longer listed online were kept.`
-                        : "";
-                    return `Details refreshed.${kept}${retained}`;
-                  } finally {
-                    setRefreshing(false);
-                  }
-                })
-              }
-            >
-              Refresh Details
-            </Button>
-          </>
-        }
-      />
-      {makeNextUp.element}
-      {status && (
-        <p className="banner banner-ok" role="status">
-          {status}
-        </p>
-      )}
-      {actionError && (
-        <p className="match-note match-note-error library-note" role="alert">
-          {actionError}
-        </p>
-      )}
-
-      <div className="album-hero">
-        <figure className="album-art">
-          <Artwork
-            src={prefs.showArtwork ? artworkUrl(art.current) : null}
-            title={detail.title}
-            size="hero"
-          />
-          <figcaption className="setting-hint">
-            {art.removed
-              ? "Artwork removed for this edition."
-              : !art.current
-                ? "No artwork."
-                : art.current.source === "local"
-                  ? "Your image."
-                  : art.current.canonicalFallback
-                    ? "Album artwork from Cover Art Archive (not specific to this edition)."
-                    : "Edition artwork from Cover Art Archive."}
-          </figcaption>
-          <div className="page-actions">
-            <Button
-              variant="ghost"
-              className="button-small"
-              onClick={() =>
-                void run(async () =>
-                  (await replaceArtwork(detail.editionId)) ? "Artwork replaced." : null,
-                )
-              }
-            >
-              Replace…
-            </Button>
-            {art.current && (
-              <Button
-                variant="ghost"
-                className="button-small"
-                onClick={() =>
-                  void run(async () => {
-                    await removeArtwork(detail.editionId);
-                    return "Artwork removed. It won’t be downloaded again unless you restore it.";
-                  })
-                }
-              >
-                Remove
-              </Button>
-            )}
-            {(art.removed || art.current?.source === "local") && (
-              <Button
-                variant="ghost"
-                className="button-small"
-                onClick={() =>
-                  void run(async () => {
-                    await restoreArtwork(detail.editionId);
-                    return "Artwork restored.";
-                  })
-                }
-              >
-                Restore default
-              </Button>
-            )}
-          </div>
-        </figure>
-
-        <div className="album-facts">
-          <p className="album-credits">
-            {detail.credits.length === 0
-              ? "Unknown artist"
-              : detail.credits.map((c) => (
-                  <span key={c.artistId}>
-                    <Link to={`/artists/${c.artistId}`}>{c.creditedName ?? c.name}</Link>
-                    {c.joinPhrase}
-                  </span>
-                ))}
-          </p>
-          <p className="album-badges">
-            <span className="edition-badge">{detail.originalDate.year ?? "Year unknown"}</span>
-            {showBadge && (
-              <span className="edition-badge">
-                {edition.name}
-                {editionYear && editionYear !== detail.originalDate.year
-                  ? ` · ${String(editionYear)}`
-                  : ""}
-              </span>
-            )}
-          </p>
-          <div className="album-tag-row">
-            <span className="filter-group-label">Genres </span>
-            <span>{detail.genres.length > 0 ? detail.genres.join(" · ") : "None yet"}</span>
-            {genresEdited && <span className="setting-hint">Edited by you</span>}
-            <Button
-              variant="ghost"
-              className="button-small"
-              aria-label={`Edit genres for ${detail.title}`}
-              onClick={() => {
-                setEditingGenres(true);
-              }}
-            >
-              Edit
-            </Button>
-            {genresEdited && (
-              <Button
-                variant="ghost"
-                className="button-small"
-                onClick={() =>
-                  void run(async () => {
-                    const genres = await resetAlbumGenres(detail.albumId);
-                    if (genres.length > 0) return `Genres reset to ${genres.join(" · ")}.`;
-                    return linked
-                      ? "Genres reset. The online metadata has no genres MuDraft can use for this album."
-                      : "Genres cleared. This album isn’t linked to online metadata, so there are no defaults.";
-                  })
-                }
-              >
-                Reset to default
-              </Button>
-            )}
-          </div>
-          <div className="album-tag-row">
-            <span className="filter-group-label">Tags </span>
-            {detail.tags.length > 0 ? (
-              <ul className="tag-list" aria-label={`Tags on ${detail.title}`}>
-                {detail.tags.map((t) => (
-                  <li key={t.id}>
-                    <TagChip name={t.name} color={t.color} builtin={t.builtin} />
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <span className="setting-hint">None</span>
-            )}
-            <button
-              ref={tagButton}
-              type="button"
-              className="mini-button"
-              aria-label={`Edit tags for ${detail.title}`}
-              aria-haspopup="dialog"
-              aria-expanded={tagsOpen}
-              onClick={() => {
-                setTagsOpen(true);
-              }}
-            >
-              +
-            </button>
-          </div>
-          <p className="setting-hint">{runtimeText(detail.runtime)}</p>
-        </div>
-      </div>
-
-      <ListeningPanel detail={detail} />
-
-      <RatingPanel detail={detail} onError={setActionError} />
-
-      <section className="panel section album-section" aria-labelledby="album-editions">
-        <div className="toolbar">
-          <h2 id="album-editions" className="section-title">
-            Editions
-          </h2>
-          <Button
-            disabledReason={
-              linked ? undefined : "Editions come from online metadata; this album isn’t linked."
-            }
-            onClick={() => {
-              setAdding(true);
+      {mobile ? (
+        <>
+          {makeNextUp.element}
+          {actionError && (
+            <p className="match-note match-note-error library-note" role="alert">
+              {actionError}
+            </p>
+          )}
+          <PhoneAlbum
+            detail={detail}
+            backLabel={label}
+            onBack={goBack}
+            showArtwork={prefs.showArtwork}
+            inCollection={inCollection}
+            genresEdited={genresEdited}
+            onError={setActionError}
+            menuActions={menuActions}
+            editionActions={editionActions}
+            onRate={rateTrack}
+            onFavourite={likeTrack}
+            onMark={markTrack}
+            onEditGenres={() => {
+              setEditingGenres(true);
             }}
-          >
-            Add another edition…
-          </Button>
-        </div>
-        <ul className="edition-list">
-          {detail.editions.map((e) => (
-            <li key={e.id} className="edition-row" data-current={e.id === detail.editionId}>
-              <div className="edition-text">
-                <span className="track-title">{e.name}</span>
-                <span className="setting-hint">{editionFacts(e)}</span>
-                <span className="setting-hint">
-                  {[e.onListenList && "On your Listen List", e.inCollection && "In your Collection"]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </div>
-              <div className="page-actions">
-                {e.id === detail.editionId ? (
-                  <span className="edition-badge" aria-current="true">
-                    Showing
-                  </span>
-                ) : (
+            onResetGenres={doResetGenres}
+            onEditTags={() => {
+              setTagsOpen(true);
+            }}
+            onReviewSaved={() => {
+              setStatus("Notes saved.");
+            }}
+            reviewOpen={reviewOpen}
+            onReviewOpenChange={setReviewOpen}
+          />
+          <Toast
+            message={status}
+            onDone={() => {
+              setStatus(null);
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <PageHeader
+            title={detail.title}
+            back={{ label, onBack: goBack }}
+            actions={
+              <>
+                {listEdition && (
                   <Button
-                    variant="ghost"
-                    className="button-small"
                     onClick={() => {
-                      setParams({ edition: e.id }, { replace: true });
+                      makeNextUp.start(listEdition.id, detail.title);
                     }}
                   >
-                    Show tracks
-                  </Button>
-                )}
-                {listEdition && !e.onListenList && (
-                  <Button
-                    variant="ghost"
-                    className="button-small"
-                    onClick={() => {
-                      setSwitching(e.id);
-                    }}
-                  >
-                    Use on Listen List…
+                    Add to Next Up
                   </Button>
                 )}
                 <Button
-                  variant="ghost"
-                  className="button-small"
-                  aria-label={`Rename edition ${e.name}`}
                   onClick={() => {
-                    setRenaming(e);
-                    setNewName(e.name);
+                    setEditing(true);
                   }}
                 >
-                  Rename
+                  Edit details
                 </Button>
-                {detail.editions.length > 1 && (
+                {inCollection && (
+                  <Button
+                    onClick={() => {
+                      setConfirmingRemove(true);
+                    }}
+                  >
+                    Remove from Collection
+                  </Button>
+                )}
+                <Button
+                  disabledReason={
+                    !linked
+                      ? "This album isn’t linked to online metadata."
+                      : refreshing
+                        ? "Refreshing…"
+                        : undefined
+                  }
+                  onClick={doRefresh}
+                >
+                  Refresh Details
+                </Button>
+              </>
+            }
+          />
+          {makeNextUp.element}
+          {status && (
+            <p className="banner banner-ok" role="status">
+              {status}
+            </p>
+          )}
+          {actionError && (
+            <p className="match-note match-note-error library-note" role="alert">
+              {actionError}
+            </p>
+          )}
+
+          <div className="album-hero">
+            <figure className="album-art">
+              <Artwork
+                src={prefs.showArtwork ? artworkUrl(art.current) : null}
+                title={detail.title}
+                size="hero"
+              />
+              <figcaption className="setting-hint">
+                {art.removed
+                  ? "Artwork removed for this edition."
+                  : !art.current
+                    ? "No artwork."
+                    : art.current.source === "local"
+                      ? "Your image."
+                      : art.current.canonicalFallback
+                        ? "Album artwork from Cover Art Archive (not specific to this edition)."
+                        : "Edition artwork from Cover Art Archive."}
+              </figcaption>
+              <div className="page-actions">
+                <Button
+                  variant="ghost"
+                  className="button-small"
+                  onClick={() =>
+                    void run(async () =>
+                      (await replaceArtwork(detail.editionId)) ? "Artwork replaced." : null,
+                    )
+                  }
+                >
+                  Replace…
+                </Button>
+                {art.current && (
                   <Button
                     variant="ghost"
                     className="button-small"
-                    aria-label={`Delete edition ${e.name}`}
-                    onClick={() => {
-                      setDeleting(e);
-                    }}
+                    onClick={() =>
+                      void run(async () => {
+                        await removeArtwork(detail.editionId);
+                        return "Artwork removed. It won’t be downloaded again unless you restore it.";
+                      })
+                    }
                   >
-                    Delete
+                    Remove
+                  </Button>
+                )}
+                {(art.removed || art.current?.source === "local") && (
+                  <Button
+                    variant="ghost"
+                    className="button-small"
+                    onClick={() =>
+                      void run(async () => {
+                        await restoreArtwork(detail.editionId);
+                        return "Artwork restored.";
+                      })
+                    }
+                  >
+                    Restore default
                   </Button>
                 )}
               </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+            </figure>
 
-      <section className="panel section album-section" aria-labelledby="album-tracks">
-        <h2 id="album-tracks" className="section-title">
-          Tracklist{edition ? ` · ${edition.name}` : ""}
-        </h2>
-        <Tracklist
-          detail={detail}
-          onRate={(trackId, v) => {
-            setActionError(null);
-            setTrackRating(trackId, v).catch((err: unknown) => {
-              setActionError(errorInfo(err).message);
-            });
-          }}
-          onFavourite={(trackId, favourite) => {
-            setActionError(null);
-            setFavourite(trackId, favourite).catch((err: unknown) => {
-              setActionError(errorInfo(err).message);
-            });
-          }}
-          onMark={
-            edition?.onListenList
-              ? (trackId, marked) => {
-                  setActionError(null);
-                  markListenListTrack(trackId, marked).catch((err: unknown) => {
-                    setActionError(errorInfo(err).message);
-                  });
+            <div className="album-facts">
+              <p className="album-credits">
+                {detail.credits.length === 0
+                  ? "Unknown artist"
+                  : detail.credits.map((c) => (
+                      <span key={c.artistId}>
+                        <Link to={`/artists/${c.artistId}`}>{c.creditedName ?? c.name}</Link>
+                        {c.joinPhrase}
+                      </span>
+                    ))}
+              </p>
+              <p className="album-badges">
+                <span className="edition-badge">{detail.originalDate.year ?? "Year unknown"}</span>
+                {showBadge && (
+                  <span className="edition-badge">
+                    {edition.name}
+                    {editionYear && editionYear !== detail.originalDate.year
+                      ? ` · ${String(editionYear)}`
+                      : ""}
+                  </span>
+                )}
+              </p>
+              <div className="album-tag-row">
+                <span className="filter-group-label">Genres </span>
+                <span>{detail.genres.length > 0 ? detail.genres.join(" · ") : "None yet"}</span>
+                {genresEdited && <span className="setting-hint">Edited by you</span>}
+                <Button
+                  variant="ghost"
+                  className="button-small"
+                  aria-label={`Edit genres for ${detail.title}`}
+                  onClick={() => {
+                    setEditingGenres(true);
+                  }}
+                >
+                  Edit
+                </Button>
+                {genresEdited && (
+                  <Button variant="ghost" className="button-small" onClick={doResetGenres}>
+                    Reset to default
+                  </Button>
+                )}
+              </div>
+              <div className="album-tag-row">
+                <span className="filter-group-label">Tags </span>
+                {detail.tags.length > 0 ? (
+                  <ul className="tag-list" aria-label={`Tags on ${detail.title}`}>
+                    {detail.tags.map((t) => (
+                      <li key={t.id}>
+                        <TagChip name={t.name} color={t.color} builtin={t.builtin} />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <span className="setting-hint">None</span>
+                )}
+                <button
+                  ref={tagButton}
+                  type="button"
+                  className="mini-button"
+                  aria-label={`Edit tags for ${detail.title}`}
+                  aria-haspopup="dialog"
+                  aria-expanded={tagsOpen}
+                  onClick={() => {
+                    setTagsOpen(true);
+                  }}
+                >
+                  +
+                </button>
+              </div>
+              <p className="setting-hint">{runtimeText(detail.runtime)}</p>
+            </div>
+          </div>
+
+          <ListeningPanel detail={detail} />
+
+          <RatingPanel detail={detail} onError={setActionError} />
+
+          <section className="panel section album-section" aria-labelledby="album-editions">
+            <div className="toolbar">
+              <h2 id="album-editions" className="section-title">
+                Editions
+              </h2>
+              <Button
+                disabledReason={
+                  linked
+                    ? undefined
+                    : "Editions come from online metadata; this album isn’t linked."
                 }
-              : undefined
-          }
-        />
-      </section>
+                onClick={() => {
+                  setAdding(true);
+                }}
+              >
+                Add another edition…
+              </Button>
+            </div>
+            <ul className="edition-list">
+              {detail.editions.map((e) => (
+                <li key={e.id} className="edition-row" data-current={e.id === detail.editionId}>
+                  <div className="edition-text">
+                    <span className="track-title">{e.name}</span>
+                    <span className="setting-hint">{editionFacts(e)}</span>
+                    <span className="setting-hint">
+                      {[
+                        e.onListenList && "On your Listen List",
+                        e.inCollection && "In your Collection",
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </span>
+                  </div>
+                  <div className="page-actions">
+                    {e.id === detail.editionId ? (
+                      <span className="edition-badge" aria-current="true">
+                        Showing
+                      </span>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        className="button-small"
+                        onClick={() => {
+                          setParams({ edition: e.id }, { replace: true });
+                        }}
+                      >
+                        Show tracks
+                      </Button>
+                    )}
+                    {listEdition && !e.onListenList && (
+                      <Button
+                        variant="ghost"
+                        className="button-small"
+                        onClick={() => {
+                          setSwitching(e.id);
+                        }}
+                      >
+                        Use on Listen List…
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      className="button-small"
+                      aria-label={`Rename edition ${e.name}`}
+                      onClick={() => {
+                        setRenaming(e);
+                        setNewName(e.name);
+                      }}
+                    >
+                      Rename
+                    </Button>
+                    {detail.editions.length > 1 && (
+                      <Button
+                        variant="ghost"
+                        className="button-small"
+                        aria-label={`Delete edition ${e.name}`}
+                        onClick={() => {
+                          setDeleting(e);
+                        }}
+                      >
+                        Delete
+                      </Button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
 
-      {inCollection && <TrackHighlights detail={detail} />}
+          <section className="panel section album-section" aria-labelledby="album-tracks">
+            <h2 id="album-tracks" className="section-title">
+              Tracklist{edition ? ` · ${edition.name}` : ""}
+            </h2>
+            <Tracklist
+              detail={detail}
+              onRate={(trackId, v) => {
+                setActionError(null);
+                setTrackRating(trackId, v).catch((err: unknown) => {
+                  setActionError(errorInfo(err).message);
+                });
+              }}
+              onFavourite={(trackId, favourite) => {
+                setActionError(null);
+                setFavourite(trackId, favourite).catch((err: unknown) => {
+                  setActionError(errorInfo(err).message);
+                });
+              }}
+              onMark={
+                edition?.onListenList
+                  ? (trackId, marked) => {
+                      setActionError(null);
+                      markListenListTrack(trackId, marked).catch((err: unknown) => {
+                        setActionError(errorInfo(err).message);
+                      });
+                    }
+                  : undefined
+              }
+            />
+          </section>
 
+          {inCollection && <TrackHighlights detail={detail} />}
+        </>
+      )}
+
+      {mobile && (
+        <Dialog
+          open={tagsOpen}
+          title={`Tags for ${detail.title}`}
+          size="sheet"
+          onClose={() => {
+            setTagsOpen(false);
+          }}
+        >
+          {tagsOpen && (
+            <TagPicker
+              albumIds={[detail.albumId]}
+              assigned={new Map(detail.tags.map((t) => [t.id, 1]))}
+              onDone={() => {
+                setTagsOpen(false);
+              }}
+            />
+          )}
+        </Dialog>
+      )}
       <Popover
-        open={tagsOpen}
+        open={tagsOpen && !mobile}
         label={`Tags for ${detail.title}`}
         anchorRef={tagButton}
         onClose={() => {

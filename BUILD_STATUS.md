@@ -8,10 +8,11 @@
 - **Mobile overhaul, step 1** (branch `feat/mobile-overhaul`, from main): portrait phones (≤45rem) get a bottom bar (Listen List, Next Up, Collection, Lists, More) instead of the sidebar; `/more` holds Settings (and Stats on desktop) and the storage status. Liked is out of scope.
 - **Mobile P1** (same branch): phone-only (portrait, ≤45rem, touch) compact rows, two-column grid, search + Filters sheet, ⋮ action sheet, touch rating sheet (`RatingField`). Desktop unchanged.
 - **Mobile Next Up, Lists, Settings** (same branch): compact Next Up rows, Lists header/row sheets, Settings as eight categories; One-tap Sync on More.
+- **Mobile album page** (same branch): rating and tracklist first, tap-to-rate stars, sticky rating, sheets, collapsed extras.
 
 ## Checks run
 
-- Mobile step 1: typecheck, eslint, 300 web tests. Earlier: Rust and release checks passed.
+- Mobile step 1: typecheck, eslint, 316 web tests. Earlier: Rust and release checks passed.
 - Not run: mobile screenshots, native E2E, macOS by hand, APK on a phone.
 
 ## Notes
@@ -26,4 +27,4 @@
 
 ## Next step
 
-Look at the phone UI on a device or emulator, then album page, Next Up, Lists, Settings.
+Check the phone UI on a device, then the remaining spec items.
