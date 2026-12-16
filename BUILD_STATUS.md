@@ -19,7 +19,7 @@
 ## Notes
 
 - Run `npm test` from PowerShell, not Git Bash. Build Rust with `CARGO_BUILD_JOBS=2`.
-- Android signing key: `~/.mudraft-android/` and `ANDROID_KEYSTORE_*` secrets. Back up.
+- Android signing key: `~/.mudraft-android/`; CI uses `ANDROID_KEYSTORE_*`. Back up.
 
 ## Blockers
 
@@ -28,4 +28,4 @@
 
 ## Next step
 
-Build 1.6.0 in CI (draft), test the installers, publish by hand, then the remaining spec items.
+Test the 1.6.0 draft installers, publish by hand, then the remaining spec items.
