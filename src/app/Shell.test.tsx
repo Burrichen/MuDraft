@@ -52,6 +52,7 @@ beforeEach(() => {
     tags: [],
     items: [
       {
+        lengthMs: null,
         albumId: "0190f5c3-0000-7000-8000-000000000001",
         editionId: "0190f5c3-0000-7000-8000-0000000000e1",
         title: "Fixture Album",

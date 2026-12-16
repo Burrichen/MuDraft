@@ -4,6 +4,7 @@ import { Dialog } from "../../components/Dialog";
 import { FilterBubble } from "../../components/Filters";
 import type { MobileLayout } from "../../app/useMobileLayout";
 import type { SortOrder } from "../../services/library";
+import { LENGTH_BANDS } from "./lengthBands";
 
 export type TagState = "any" | "has" | "not";
 
@@ -29,6 +30,9 @@ export interface MobileControlsProps {
   tags: readonly (Named & { id: string })[];
   tagState: (id: string) => TagState;
   onTagState: (id: string, state: TagState) => void;
+  /** The chosen album length band id, or "" for any. */
+  length: string;
+  onLength: (id: string | null) => void;
   /** Removable chips for what is filtering the list (genres, tags, drill-downs). */
   chips: readonly { key: string; label: string }[];
   onRemoveChip: (key: string) => void;
@@ -54,6 +58,7 @@ export function MobileLibraryControls(p: MobileControlsProps) {
   const [open, setOpen] = useState(false);
   const searchId = useId();
   const sortId = useId();
+  const lengthId = useId();
   return (
     <div className="m-controls">
       <div className="m-search">
@@ -176,6 +181,26 @@ export function MobileLibraryControls(p: MobileControlsProps) {
         }
       >
         <div className="filter-sheet">
+          <section>
+            <h3 className="filter-sheet-title">
+              <label htmlFor={lengthId}>Album length</label>
+            </h3>
+            <select
+              id={lengthId}
+              className="import-select"
+              value={p.length}
+              onChange={(e) => {
+                p.onLength(e.target.value || null);
+              }}
+            >
+              <option value="">Any length</option>
+              {LENGTH_BANDS.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.label}
+                </option>
+              ))}
+            </select>
+          </section>
           {p.genres.length === 0 && p.tags.length === 0 && (
             <p className="setting-hint">No genres or tags to filter by yet.</p>
           )}

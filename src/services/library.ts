@@ -29,6 +29,11 @@ export interface ListQuery {
   decade?: number;
   yearUnknown?: boolean;
   artistId?: string;
+  /** Album length bounds in whole minutes: at least `minMinutes`, under `maxMinutes`. */
+  minMinutes?: number;
+  maxMinutes?: number;
+  /** Only albums with no known track length. */
+  lengthUnknown?: boolean;
 }
 
 export interface TagRef {
@@ -40,6 +45,8 @@ export interface TagRef {
 
 export interface ListItem {
   albumId: string;
+  /** Total of the known track lengths in milliseconds; null when none is known. */
+  lengthMs: number | null;
   editionId: string;
   title: string;
   artists: { id: string; name: string }[];
@@ -99,6 +106,9 @@ export async function listLibrary(source: LibrarySource, query: ListQuery): Prom
       decade: query.decade ?? null,
       yearUnknown: query.yearUnknown ?? false,
       artistId: query.artistId ?? null,
+      minMinutes: query.minMinutes ?? null,
+      maxMinutes: query.maxMinutes ?? null,
+      lengthUnknown: query.lengthUnknown ?? false,
     },
   });
   if (!isRecord(raw) || !Array.isArray(raw.items) || typeof raw.total !== "number")

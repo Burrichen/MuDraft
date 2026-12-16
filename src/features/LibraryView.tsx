@@ -34,6 +34,7 @@ import { useMissingArtwork } from "./useMissingArtwork";
 import { useMakeNextUp } from "./next-up/useMakeNextUp";
 import { TagPicker } from "./tags/TagPicker";
 import { AlbumActionSheet, AlbumMenuButton, type AlbumAction } from "./library/AlbumActionSheet";
+import { LENGTH_BANDS, lengthBand } from "./library/lengthBands";
 import { MobileLibraryControls, type TagState } from "./library/MobileLibraryControls";
 
 /** Cards rendered at a time; large libraries grow on request instead of all at once. */
@@ -103,7 +104,7 @@ export function LibraryView({
   const { prefs, update } = usePreferences();
   const location = useLocation();
   const version = useLibraryVersion();
-  const ids = { search: useId(), sort: useId(), genres: useId(), tags: useId() };
+  const ids = { search: useId(), sort: useId(), length: useId(), genres: useId(), tags: useId() };
 
   const [searchInput, setSearchInput] = useState(
     () => new URLSearchParams(location.search).get("q") ?? "",
@@ -139,6 +140,13 @@ export function LibraryView({
   const genres = params.getAll("genre");
   const tagIds = params.getAll("tag");
   const notTagIds = params.getAll("notTag");
+  const length = lengthBand(params.get("length"));
+  const setLength = (id: string | null) => {
+    updateParams((p) => {
+      if (id && lengthBand(id)) p.set("length", id);
+      else p.delete("length");
+    });
+  };
   const setSort = (next: SortOrder) => {
     updateParams((p) => {
       if (next === "added_newest") p.delete("sort");
@@ -207,7 +215,15 @@ export function LibraryView({
       p.set("show", String(n));
     });
   };
-  const queryKey = JSON.stringify({ search, sort, genres, tagIds, notTagIds, drill });
+  const queryKey = JSON.stringify({
+    search,
+    sort,
+    genres,
+    tagIds,
+    notTagIds,
+    drill,
+    length: length?.id,
+  });
 
   // Write typed (debounced) searches to the URL; clearing writes it directly.
   const writtenSearch = useRef(search);
@@ -248,8 +264,10 @@ export function LibraryView({
       tagIds: string[];
       notTagIds: string[];
       drill: typeof drill;
+      length?: string;
     };
     const d = q.drill;
+    const band = lengthBand(q.length ?? null);
     listLibrary(source, {
       ...(q.search ? { search: q.search } : {}),
       sort: q.sort,
@@ -260,6 +278,9 @@ export function LibraryView({
       ...(d.decade !== undefined ? { decade: d.decade } : {}),
       ...(d.yearUnknown ? { yearUnknown: true } : {}),
       ...(d.artistId ? { artistId: d.artistId } : {}),
+      ...(band?.min !== undefined ? { minMinutes: band.min } : {}),
+      ...(band?.max !== undefined ? { maxMinutes: band.max } : {}),
+      ...(band?.unknown ? { lengthUnknown: true } : {}),
     }).then(
       (data) => {
         if (!cancelled) setLoad({ kind: "ready", data });
@@ -300,7 +321,8 @@ export function LibraryView({
     genres.length > 0 ||
     tagIds.length > 0 ||
     notTagIds.length > 0 ||
-    drillChips.length > 0;
+    drillChips.length > 0 ||
+    length !== undefined;
   const selectedIds = [...selected].filter((id) => byAlbum.has(id));
 
   const assignedFor = (albumIds: readonly string[]) => {
@@ -329,6 +351,7 @@ export function LibraryView({
         "decade",
         "yearUnknown",
         "artist",
+        "length",
         "show",
       ])
         p.delete(k);
@@ -516,7 +539,8 @@ export function LibraryView({
   });
 
   const layout = mobile ? (mobileLayout === "compact" ? "compact" : "grid") : prefs.albumLayout;
-  const filterCount = genres.length + tagIds.length + notTagIds.length + drillChips.length;
+  const filterCount =
+    genres.length + tagIds.length + notTagIds.length + drillChips.length + (length ? 1 : 0);
   const chips = [
     ...genres.map((g) => ({ key: `g:${g}`, label: g })),
     ...tagIds.map((id) => ({
@@ -528,12 +552,14 @@ export function LibraryView({
       label: `Not ${data?.tags.find((t) => t.id === id)?.name ?? "removed tag"}`,
     })),
     ...drillChips.map((c) => ({ key: `d:${c.key}`, label: c.label })),
+    ...(length ? [{ key: `l:${length.id}`, label: `Length: ${length.label}` }] : []),
   ];
   /** Removes one active-filter chip; keys are `kind:value` as built above. */
   const removeChip = (key: string) => {
     const value = key.slice(2);
     if (key.startsWith("g:")) setGenres(genres.filter((g) => g !== value));
     else if (key.startsWith("d:")) clearDrill(value);
+    else if (key.startsWith("l:")) setLength(null);
     else setTagState(value, "any");
   };
 
@@ -659,6 +685,8 @@ export function LibraryView({
               tags={data.tags}
               tagState={tagState}
               onTagState={setTagState}
+              length={length?.id ?? ""}
+              onLength={setLength}
               chips={chips}
               onRemoveChip={removeChip}
               filterCount={filterCount}
@@ -700,6 +728,26 @@ export function LibraryView({
                     {SORTS.map((s) => (
                       <option key={s.value} value={s.value}>
                         {s.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="library-sort">
+                  <label htmlFor={ids.length} className="filter-group-label">
+                    Album length
+                  </label>
+                  <select
+                    id={ids.length}
+                    className="import-select"
+                    value={length?.id ?? ""}
+                    onChange={(e) => {
+                      setLength(e.target.value || null);
+                    }}
+                  >
+                    <option value="">Any length</option>
+                    {LENGTH_BANDS.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.label}
                       </option>
                     ))}
                   </select>

@@ -81,6 +81,7 @@ const TAGS: TagInfo[] = [
 
 function item(n: number, over: Partial<ListItem> = {}): ListItem {
   return {
+    lengthMs: null,
     albumId: `0190f5c3-0000-7000-8000-00000000000${String(n)}`,
     editionId: `0190f5c3-0000-7000-8000-0000000000e${String(n)}`,
     title: `Album ${String(n)}`,
@@ -177,6 +178,29 @@ describe("Listen List", () => {
     expect(within(other as HTMLElement).getByText("Year unknown")).toBeInTheDocument();
     expect(within(other as HTMLElement).getByText("No genres")).toBeInTheDocument();
     expect(within(other as HTMLElement).queryByText("Standard")).not.toBeInTheDocument();
+  });
+
+  it("filters by album length from a dropdown and sends the bounds in minutes", async () => {
+    renderApp("/listen-list");
+    const length = await screen.findByLabelText("Album length");
+    expect(length).toHaveValue("");
+    expect(lastQuery()).not.toMatchObject({ minMinutes: expect.anything() as unknown });
+    await userEvent.selectOptions(length, "30–45 min");
+    expect(lastQuery()).toMatchObject({ minMinutes: 30, maxMinutes: 45 });
+    await userEvent.selectOptions(length, "Over 80 min");
+    expect(lastQuery()).toMatchObject({ minMinutes: 80 });
+    expect(lastQuery()).not.toHaveProperty("maxMinutes");
+    await userEvent.selectOptions(length, "Length unknown");
+    expect(lastQuery()).toMatchObject({ lengthUnknown: true });
+    await userEvent.selectOptions(length, "Any length");
+    expect(lastQuery()).not.toHaveProperty("minMinutes");
+    expect(lastQuery()).not.toHaveProperty("lengthUnknown");
+  });
+
+  it("reads the album length from the address and ignores one it doesn't know", async () => {
+    renderApp("/listen-list?length=60-80");
+    expect(await screen.findByLabelText("Album length")).toHaveValue("60-80");
+    expect(lastQuery()).toMatchObject({ minMinutes: 60, maxMinutes: 80 });
   });
 
   it("searches, sorts, and filters with genre and tag bubbles", async () => {
