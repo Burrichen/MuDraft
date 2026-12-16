@@ -22,7 +22,6 @@ import {
   type SortOrder,
 } from "../services/library";
 import { useLibraryVersion } from "../services/libraryEvents";
-import { artworkPreference, fetchArtworkMany } from "../services/album";
 import { addManualAlbum, importRelease } from "../services/metadata";
 import { setAlbumRating } from "../services/ratings";
 import { type Logged, undoLog } from "../services/listening";
@@ -31,6 +30,7 @@ import { UndoBanner } from "../components/UndoBanner";
 import { ListenDialog } from "./listening/ListenDialog";
 import { loggedMessage } from "./listening/loggedMessage";
 import { MatchDialog, type MatchChoice } from "./match/MatchDialog";
+import { useMissingArtwork } from "./useMissingArtwork";
 import { useMakeNextUp } from "./next-up/useMakeNextUp";
 import { TagPicker } from "./tags/TagPicker";
 import { AlbumActionSheet, AlbumMenuButton, type AlbumAction } from "./library/AlbumActionSheet";
@@ -277,20 +277,7 @@ export function LibraryView({
   const data = load.kind === "ready" ? load.data : null;
 
   // Download missing artwork for what's shown, a bounded batch at a time, only with consent.
-  const missingKey = (data?.items ?? [])
-    .filter((i) => !i.artwork)
-    .map((i) => i.editionId)
-    .join(",");
-  useEffect(() => {
-    if (!missingKey) return;
-    const controller = new AbortController();
-    artworkPreference()
-      .then((p) => (p.allowed ? fetchArtworkMany(missingKey.split(","), controller.signal) : 0))
-      .catch(() => 0);
-    return () => {
-      controller.abort();
-    };
-  }, [missingKey]);
+  useMissingArtwork((data?.items ?? []).filter((i) => !i.artwork).map((i) => i.editionId));
   const items = data?.items ?? [];
   const byAlbum = new Map(items.map((i) => [i.albumId, i]));
   const drillChips = [

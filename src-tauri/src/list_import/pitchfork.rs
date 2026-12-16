@@ -68,14 +68,33 @@ pub fn parse(html: &str, source_url: &str) -> AppResult<ListImport> {
     })
 }
 
-/// The rank number in the heading just before `at` (`<div …aria-level="3"…>5.</div>`).
+/// The rank number in the heading just before `at`. Most albums use
+/// `<div …aria-level="3"…>5.</div>`; some (rank 15 of the 2026 list) use a bare `<h2>15.</h2>`
+/// instead. Whichever sits closest before the album heading wins.
 fn rank_before(html: &str, at: usize) -> Option<i64> {
     let from = floor_boundary(html, at.saturating_sub(RANK_WINDOW));
     let window = &html[from..at];
-    let marker = window.rfind(RANK_MARKER)?;
-    let after = &window[marker..];
-    let text = after[after.find('>')? + 1..].split('<').next()?;
-    let digits = text.trim().strip_suffix('.')?;
+    let aria = window.rfind(RANK_MARKER).and_then(|marker| {
+        Some((
+            marker,
+            rank_text(&window[marker..][window[marker..].find('>')? + 1..])?,
+        ))
+    });
+    let bare = window.rfind("<h2>").and_then(|h2| {
+        let after = &window[h2 + "<h2>".len()..];
+        after.find("</h2>")?;
+        Some((h2, rank_text(after)?))
+    });
+    match (aria, bare) {
+        (Some((a, ra)), Some((b, rb))) => Some(if b > a { rb } else { ra }),
+        (Some((_, r)), None) | (None, Some((_, r))) => Some(r),
+        (None, None) => None,
+    }
+}
+
+/// `5.` at the start of `text` (up to the next tag), as a rank.
+fn rank_text(text: &str) -> Option<i64> {
+    let digits = text.split('<').next()?.trim().strip_suffix('.')?;
     digits
         .parse::<i64>()
         .ok()
@@ -233,6 +252,34 @@ mod tests {
                 (3, "Les Savy Fav", "Let's Stay Friends", Some(2007)),
                 (24, "Yeah Yeah Yeahs", "Yeah Yeah Yeahs EP", Some(2001)),
                 (25, "Songs: Ohia", "The Magnolia Electric Co.", Some(2003)),
+            ]
+        );
+    }
+
+    /// Regression: on the 2026 list, rank 15 had its number in a bare `<h2>15.</h2>`, so the
+    /// album was silently dropped and the list imported with 49 of 50 entries.
+    #[test]
+    fn keeps_an_album_whose_rank_sits_in_its_own_h2() {
+        let page = r#"<html><head><title>The 50 Best Albums of 2026 | Pitchfork</title></head><body>
+<hr/><div role="heading" aria-level="3">16.</div><h2>L’Rain: <em>fata morgana</em></h2>
+<figure><div><p>Mexican Summer ✦ 2026</p></div></figure>
+<p>Long copy about the album, easily longer than the window used to look back for a rank heading, so the previous rank cannot leak into the next album. It goes on for a while so that nothing in this paragraph is mistaken for anything else at all, which is the whole point of keeping the window small and the lookup strict about what it accepts as a rank.</p>
+<h2>15.</h2><h2>Kelela: <em>new avatar</em></h2>
+<figure><div><p>Warp ✦ 2026</p></div></figure>
+<hr/><div role="heading" aria-level="3">14.</div><h2>@: <em>Autosmile</em></h2>
+</body></html>"#;
+        let list = parse(page, URL).unwrap();
+        let got: Vec<_> = list
+            .entries
+            .iter()
+            .map(|e| (e.position, e.artist_name.as_str(), e.title.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (14, "@", "Autosmile"),
+                (15, "Kelela", "new avatar"),
+                (16, "L’Rain", "fata morgana"),
             ]
         );
     }
