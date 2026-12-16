@@ -1,6 +1,7 @@
 import { Link, useOutletContext } from "react-router";
 import { Icon } from "../components/Icon";
 import { PageHeader } from "../components/PageHeader";
+import { QuickSync } from "../features/sync/QuickSync";
 import { HealthStatus } from "./HealthStatus";
 import type { HealthState } from "./useHealth";
 import { MORE_ITEMS } from "./navigation";
@@ -11,6 +12,7 @@ export function MorePage() {
   return (
     <section className="more-page">
       <PageHeader title="More" />
+      <QuickSync />
       <ul className="more-list">
         {MORE_ITEMS.map((item) => (
           <li key={item.path}>
