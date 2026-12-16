@@ -323,6 +323,34 @@ impl ArtworkService {
     }
 }
 
+/// Whether fetching this edition's artwork would make a network request: it has no image,
+/// the user hasn't removed it, and an earlier "none found" isn't still fresh. Lets a batch
+/// spend its limit on editions that can actually download.
+pub fn needs_download(conn: &Connection, edition_id: &str) -> AppResult<bool> {
+    let album_id: Option<String> = conn
+        .query_row(
+            "SELECT album_id FROM edition WHERE id = ?1",
+            params![edition_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let Some(album_id) = album_id else {
+        return Ok(false);
+    };
+    let current = lookup(conn, edition_id)?;
+    if current.removed || current.current.is_some() {
+        return Ok(false);
+    }
+    let settled = |owner_type: &str, owner_id: &str| -> AppResult<bool> {
+        Ok(match row(conn, owner_type, owner_id)? {
+            None => false,
+            Some(r) if r.source == "none" => !stale(conn, &r.checked_at)?,
+            Some(_) => true,
+        })
+    };
+    Ok(!(settled("edition", edition_id)? && settled("album", &album_id)?))
+}
+
 pub fn artwork_dir(state: &AppState) -> PathBuf {
     state.data_dir.join("artwork")
 }

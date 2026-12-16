@@ -46,7 +46,7 @@ vi.mock("../../services/album", async (importOriginal) => ({
   artworkPreference: vi.fn(() =>
     Promise.resolve({ allowed: false, cache: { files: 0, bytes: 0 } }),
   ),
-  fetchArtworkMany: vi.fn(() => Promise.resolve(1)),
+  fetchArtworkMany: vi.fn(() => Promise.resolve(0)),
 }));
 vi.mock("../../services/preferences", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../services/preferences")>()),

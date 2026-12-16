@@ -167,6 +167,33 @@ async fn falls_back_to_labelled_canonical_art_and_remembers_misses() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn needs_download_is_false_once_an_edition_has_art_or_a_fresh_miss() {
+    let needs = |state: &AppState, ed: &str| {
+        state
+            .with_db(|db| db.read(|c| needs_download(c, ed)))
+            .unwrap()
+    };
+    // Never tried: it needs a download.
+    let (_d, state, ed) = setup(Some(true));
+    assert!(needs(&state, &ed));
+    // Downloaded: done.
+    let svc = ArtworkService::new(Mock::new(|_| ok(JPEG)));
+    svc.fetch(&state, &ed, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(!needs(&state, &ed));
+    // Both lookups came back empty and are still fresh: don't spend a batch slot on it.
+    let (_d2, state2, ed2) = setup(Some(true));
+    let svc2 = ArtworkService::new(Mock::new(|_| not_found()));
+    svc2.fetch(&state2, &ed2, &CancellationToken::new())
+        .await
+        .unwrap();
+    assert!(!needs(&state2, &ed2));
+    // An unknown edition is never fetched.
+    assert!(!needs(&state2, "99999999-9999-4999-8999-999999999999"));
+}
+
+#[tokio::test(start_paused = true)]
 async fn rejects_non_images_and_reports_offline_without_marking() {
     let (_d, state, ed) = setup(Some(true));
     let html = Mock::new(|_| ok(b"<html>not an image</html>"));
