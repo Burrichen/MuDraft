@@ -11,6 +11,7 @@
 
 - 1.6.0: `npm run check` passed. Typecheck with `tsc -b`, not `tsc -p .`.
 - **Album length filter** (`feat/album-length-filter`, from main; no schema change): dropdown on Listen List and Collection, in the phone Filters sheet. Checks passed; no device.
+- **1.6.1 candidate** (`chore/release-1.6.1`): merges the four branches; `npm run check` passed. Draft build for testing; not published.
 - Not run: mobile screenshots, native E2E, macOS by hand.
 
 ## Notes
@@ -25,4 +26,4 @@
 
 ## Next step
 
-Test the 1.6.0 draft installers, publish by hand, then the remaining spec items.
+Test the 1.6.1 draft on phone and Mac, then publish by hand.
