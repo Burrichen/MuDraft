@@ -200,14 +200,6 @@ describe("Stats page", () => {
     const table = within(chart).getByRole("table");
     expect(within(table).getByRole("rowheader", { name: "1990s" })).toBeInTheDocument();
     expect(within(table).getByRole("cell", { name: "2" })).toBeInTheDocument();
-    const picks = screen.getByRole("figure", { name: "Next Up picks by method" });
-    const random = within(picks).getByRole("row", { name: /Completely Random/ });
-    // Shown, skipped, listened, current, and listened of resolved (1 of 3).
-    expect(
-      within(random)
-        .getAllByRole("cell")
-        .map((c) => c.textContent),
-    ).toEqual(["3", "2", "1", "0", "33%"]);
   });
 
   it("ranks a zero-rated artist with its sample count", async () => {
@@ -354,18 +346,10 @@ describe("Stats page", () => {
       ...empty,
       listenList: { ...empty.listenList, entries: 0, distinctAlbums: 0 },
       collection: { ...empty.collection, albums: 0, distinctListenedAlbums: 0 },
-      selection: empty.selection.map((m) => ({
-        ...m,
-        shown: 0,
-        skipped: 0,
-        completed: 0,
-        pending: 0,
-      })),
     });
     renderApp("/stats");
     expect(await screen.findByText("Your Listen List is empty")).toBeInTheDocument();
     expect(screen.getByText("Your Collection is empty")).toBeInTheDocument();
-    expect(screen.getByText("No Next Up picks yet.")).toBeInTheDocument();
     expect(screen.queryByText(/NaN/)).not.toBeInTheDocument();
   });
 

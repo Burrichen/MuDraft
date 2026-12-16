@@ -23,14 +23,6 @@ export function formatMonth(key: string): string {
   return y && m ? MONTHS.format(new Date(y, m - 1, 1)) : key;
 }
 
-export const METHOD_LABEL: Record<string, string> = {
-  completely_random: "Completely Random",
-  weighted_random: "Weighted Random",
-  guided: "Guided Recommendation",
-  manual: "Chosen by you",
-  all: "All picks",
-};
-
 const SHORT_MONTH = new Intl.DateTimeFormat(undefined, { month: "short" });
 
 const monthKey = (d: Date) =>

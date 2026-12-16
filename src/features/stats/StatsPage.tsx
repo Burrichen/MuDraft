@@ -5,17 +5,15 @@ import { PageHeader } from "../../components/PageHeader";
 import { EmptyState, ErrorState, LoadingState } from "../../components/States";
 import { useLibraryVersion } from "../../services/libraryEvents";
 import {
-  completionRate,
   statsOverview,
   type Best,
   type CollectionStats,
   type ListenListStats,
-  type MethodStats,
   type Stats,
 } from "../../services/stats";
 import { BarTable } from "./BarTable";
 import { BestHighlight } from "./BestHighlight";
-import { ChartFrame, ColumnChart } from "./charts";
+import { ColumnChart } from "./charts";
 import {
   continuousYears,
   durationParts,
@@ -23,7 +21,6 @@ import {
   formatStars,
   halfStarBuckets,
   lastTwelveMonths,
-  METHOD_LABEL,
   oneDecimal,
   plural,
 } from "./format";
@@ -32,9 +29,6 @@ import "./stats.css";
 
 const TOP = 10;
 const TOP_GENRES = 8;
-
-/** Validated (dark surface) categorical slots. */
-const SERIES = ["var(--series-1)", "var(--series-2)", "var(--series-3)"] as const;
 
 type Load =
   | { kind: "loading" }
@@ -433,92 +427,6 @@ function WaitingList({ title, items }: { title: string; items: ListenListStats["
   );
 }
 
-/** Next Up provenance: what each method showed and what came of it. */
-function PicksChart({ picks }: { picks: MethodStats[] }) {
-  const total = picks.find((p) => p.source === "all");
-  if (!total || total.shown === 0) {
-    return <p className="setting-hint">No Next Up picks yet.</p>;
-  }
-  const methods = picks.filter((p) => p.source !== "all" && p.shown > 0);
-  const rate = completionRate(total);
-  const outcomes = [
-    { key: "completed", label: "Listened", color: SERIES[0] },
-    { key: "skipped", label: "Skipped", color: SERIES[1] },
-    { key: "pending", label: "Current", color: SERIES[2] },
-  ] as const;
-  return (
-    <ChartFrame
-      caption="Next Up picks by method"
-      subtitle={`${plural(total.shown, "pick")}${
-        rate === null ? "" : ` · ${String(Math.round(rate * 100))}% listened of those resolved`
-      }`}
-      note="From the stored record of each pick, not today’s tags."
-      chart={
-        <div className="picks">
-          <ul className="stack-legend picks-legend" aria-label="Outcomes">
-            {outcomes.map((o) => (
-              <li key={o.key}>
-                <span className="swatch" style={{ background: o.color }} aria-hidden="true" />
-                <span className="stack-legend-label">{o.label}</span>
-              </li>
-            ))}
-          </ul>
-          {methods.map((m) => (
-            <div key={m.source} className="picks-row">
-              <span className="picks-label">{METHOD_LABEL[m.source] ?? m.source}</span>
-              <div className="stack" aria-hidden="true">
-                {outcomes
-                  .filter((o) => m[o.key] > 0)
-                  .map((o) => (
-                    <span
-                      key={o.key}
-                      className="stack-seg"
-                      style={{ flexGrow: m[o.key], background: o.color }}
-                      title={`${o.label}: ${String(m[o.key])}`}
-                    />
-                  ))}
-              </div>
-              <span className="picks-total">{plural(m.shown, "pick")}</span>
-            </div>
-          ))}
-        </div>
-      }
-      table={() => (
-        // Focusable so keyboard users can scroll it when it is wider than the card.
-        <div className="table-scroll" tabIndex={0} role="region" aria-label="Next Up picks table">
-          <table className="stat-table">
-            <thead>
-              <tr>
-                <th scope="col">Method</th>
-                <th scope="col">Shown</th>
-                <th scope="col">Skipped</th>
-                <th scope="col">Listened</th>
-                <th scope="col">Current</th>
-                <th scope="col">Listened of resolved</th>
-              </tr>
-            </thead>
-            <tbody>
-              {picks.map((p) => {
-                const r = completionRate(p);
-                return (
-                  <tr key={p.source}>
-                    <th scope="row">{METHOD_LABEL[p.source] ?? p.source}</th>
-                    <td>{p.shown}</td>
-                    <td>{p.skipped}</td>
-                    <td>{p.completed}</td>
-                    <td>{p.pending}</td>
-                    <td>{r === null ? "—" : `${String(Math.round(r * 100))}%`}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-    />
-  );
-}
-
 export function StatsPage() {
   const version = useLibraryVersion();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
@@ -570,13 +478,6 @@ export function StatsPage() {
             description="Albums waiting for a first listen."
           >
             <ListenListSection s={load.stats.listenList} />
-          </Block>
-          <Block
-            id="stats-next-up"
-            title="Next Up"
-            description="How each way of picking your next album has worked out."
-          >
-            <PicksChart picks={load.stats.selection} />
           </Block>
         </>
       )}
