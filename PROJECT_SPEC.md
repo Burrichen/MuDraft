@@ -19,7 +19,7 @@ MuDraft (MusicDraft) is a local-first desktop music backlog, one-album picker, a
 
 ## 3. Acquisition
 
-- Custom CSV is the only bulk-import format. Manual creation and metadata search also work.
+- Custom CSV is the only bulk-import format for albums; the one other file import is a Spotify playlist CSV into a list (§11). Manual creation and metadata search also work.
 - MusicBrainz supplies metadata; Cover Art Archive supplies optional cached artwork. MusicBrainz is credited in Settings (Data sources, Metadata) only; elsewhere the UI says "online".
 - Interviews, audiobooks, and audio dramas are out of scope: never offered in search, imported, or kept in artist catalogues.
 - Match review and editable metadata are required.
@@ -41,7 +41,7 @@ MuDraft (MusicDraft) is a local-first desktop music backlog, one-album picker, a
 - No Diary tab; Collection supports Recently Listened sorting.
 - Album and track ratings: 0–5 in 0.5 steps. Zero is a rating, not unrated.
 - Effective album rating: explicit album rating if set; otherwise the mean of rated tracks rounded to the nearest 0.5 (unrated tracks ignored).
-- Keep written reviews and favourite tracks. Rating and listening are separate actions.
+- Keep written reviews and favourite tracks. Rating and listening are separate actions. One link between them: rating a track (zero stars included) on an album on the Listen List ticks that track as listened on the list's progress, the same tick as marking it by hand. It is progress only, not a logged listen; clearing a rating leaves the tick.
 
 ## 6. Artists and stats
 
@@ -106,7 +106,16 @@ External critic/community scores; RYM/Pitchfork score integrations (Update 1 onl
 
 - Sidebar page **Lists**: cards with a progress bar; a list page shows every album and whether it is listened to. Lists are tracking aids, not playlists: no playback and no sequencing.
 - An entry is the list's own record (artist, title, year, rank). It is **listened** when a library album with the same title and artist is in the Collection, which is the only thing counted toward progress. Being on the Listen List is shown but never counted. Status is derived live; nothing is copied.
-- Albums are added by hand or by importing a ranked list from a web page. Import is native, https only, limited to Pitchfork pages, previewed before anything is saved, and never overwrites existing data.
+- Albums are added by hand, by importing a ranked list from a web page, or from a Spotify playlist exported to CSV (e.g. Exportify). The playlist CSV is read locally, with no Spotify account or network access: tracks are grouped into distinct albums (album artist preferred, first artist only), reissue wording such as "- Remastered 2009" or "(Deluxe Edition)" is trimmed from titles so they match the library, podcast episodes, local files and rows without an album are skipped, and the result is previewed before anything is saved. Tracks are not kept.
+- Web import is native, https only, limited to Pitchfork pages and NTS episode links, previewed before anything is saved, and never overwrites existing data.
+- An NTS episode (`nts.live/shows/…/episodes/…`) is read through NTS's public API. Its tracklist has artist and track title only, so each row becomes a **track** entry (an entry is an album or a track). Tracks are shown as written and never matched to library albums, so they have no album actions (no Listen List, no MusicBrainz search). Each track row has an eye on its left to mark it listened to (a stored mark on the entry, shown as pressed; clicking again removes it). Marked tracks count as listened, every entry counts in the list's progress bar, and albums can't be marked. Rows without a known artist are skipped and counted in the preview. Lists whose source is `nts.live` appear on the Lists page in their own collapsible **NTS** section; the section is derived from the source address, not stored. The episode's picture is the list's cover: only its address is stored (https, NTS image servers only), and the list page downloads it once into the artwork cache, only when artwork downloads are allowed and "Show artwork" is on (cache clearing removes it; it is not synced).
 - "Add unlistened to Listen List" (whole list, or one album) puts albums already in the library on the Listen List and leaves listened or listed ones alone. An album not in the library is never created automatically: one album opens the MusicBrainz match dialog prefilled; the rest go through the existing CSV import review ("Find N on MusicBrainz"). Nothing is accepted without the user choosing the match, and matching reuses existing artists and albums by MusicBrainz ID, so nothing is duplicated. A reviewed match is linked back to its list entry even when its title is worded differently.
 - Lists are included in profile export/import and GitHub sync. Deleting a list never touches albums, the Collection, or the Listen List.
 - Album page: an extra edition can be deleted, but never the last one, and never one holding listens, ratings, liked tracks, or a review. Add-album shows no edition choice when MusicBrainz lists only one.
+
+## 12. Vault read access
+
+- The Vault (a separate local app on the same computer) may read MuDraft's library file read-only. This is the only integration: MuDraft gains no server, listener, inbox or write path for other apps, and does not know whether the Vault is running. Desktop only.
+- The readable tables and columns, and the meanings the Vault relies on, are listed in `docs/VAULT_READ_CONTRACT.md`. A migration that changes any of them must update that page and `src-tauri/tests/vault_contract.rs` in the same change.
+- Readers must check `PRAGMA user_version`: refuse versions older than they can read, read newer ones (the contract keeps the listed columns stable) and say clearly if a listed column is missing. Other tables are not part of the contract.
+- Nothing is exported, copied or synced for the Vault; user data stays in MuDraft's own database, profile export and GitHub sync.

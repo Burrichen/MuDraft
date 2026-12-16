@@ -6,6 +6,7 @@
 
 use super::{ImportedEntry, ListImport};
 use crate::error::{AppError, AppResult};
+use crate::library::lists::EntryKind;
 
 const RANK_MARKER: &str = r#"aria-level="3""#;
 /// How far before an `<h2>` its rank heading may sit.
@@ -34,6 +35,8 @@ pub fn parse(html: &str, source_url: &str) -> AppResult<ListImport> {
                 title,
                 year: None,
                 position: rank,
+                kind: EntryKind::Album,
+                album_title: None,
             },
             end,
         ));
@@ -63,7 +66,9 @@ pub fn parse(html: &str, source_url: &str) -> AppResult<ListImport> {
     entries.dedup_by(|a, b| a.position == b.position);
     Ok(ListImport {
         name: page_title(html).unwrap_or_else(|| "Pitchfork list".to_owned()),
-        source_url: source_url.to_owned(),
+        source_url: Some(source_url.to_owned()),
+        image_url: None,
+        summary: None,
         entries,
     })
 }
@@ -238,7 +243,7 @@ mod tests {
     fn reads_ranked_albums_in_rank_order() {
         let list = parse(PAGE, URL).unwrap();
         assert_eq!(list.name, "The 100 Best Indie Rock Albums of All Time");
-        assert_eq!(list.source_url, URL);
+        assert_eq!(list.source_url.as_deref(), Some(URL));
         let got: Vec<_> = list
             .entries
             .iter()

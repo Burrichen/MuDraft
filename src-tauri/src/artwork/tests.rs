@@ -299,6 +299,123 @@ async fn clearing_the_cache_frees_downloads_and_allows_refetch() {
     assert_eq!(mock.calls().len(), 2);
 }
 
+const LIST: &str = "0190f5c3-0000-7000-8000-0000000000c1";
+const COVER: &str = "https://media2.ntslive.co.uk/resize/800x800/cover.jpeg";
+
+fn list_with_cover(state: &AppState, url: Option<&str>) {
+    state
+        .with_db(|db| {
+            db.write(|tx| {
+                tx.execute(
+                    "INSERT INTO list (id, name, image_url) VALUES (?1, 'Episode', ?2)",
+                    params![LIST, url],
+                )?;
+                Ok(())
+            })
+        })
+        .unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_cover_needs_consent_is_cached_and_follows_the_list() {
+    // No consent: no request.
+    let (_d, state, _) = setup(None);
+    list_with_cover(&state, Some(COVER));
+    let mock = Mock::new(|_| ok(JPEG));
+    let svc = ArtworkService::new(mock.clone());
+    let cancel = CancellationToken::new();
+    let err = svc
+        .fetch_list_cover(&state, LIST, &cancel)
+        .await
+        .unwrap_err();
+    assert_eq!(err.code(), "validation");
+    assert!(mock.calls().is_empty());
+
+    // With consent: one download, then served from the cache.
+    state
+        .with_db(|db| db.write(|tx| settings::set_artwork_download(tx, true)))
+        .unwrap();
+    let got = svc
+        .fetch_list_cover(&state, LIST, &cancel)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        (got.owner_type.as_str(), got.source.as_str()),
+        ("list", "nts")
+    );
+    assert!(
+        svc.fetch_list_cover(&state, LIST, &cancel)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(mock.calls(), [COVER]);
+    assert_eq!(files(&state), 1);
+    let (bytes, mime) = serve(&state, "list", LIST).unwrap();
+    assert_eq!((bytes.as_slice(), mime.as_str()), (JPEG, "image/jpeg"));
+
+    // The cache counts it, can clear it, and deleting the list removes its record.
+    assert_eq!(state.with_db(|db| db.read(cache_size)).unwrap().files, 1);
+    clear_cache(&state).unwrap();
+    assert_eq!(files(&state), 0);
+    svc.fetch_list_cover(&state, LIST, &cancel).await.unwrap();
+    state
+        .with_db(|db| db.write(|tx| crate::library::lists::delete(tx, LIST)))
+        .unwrap();
+    let left: i64 = state
+        .with_db(|db| {
+            db.read(|c| {
+                Ok(c.query_row(
+                    "SELECT COUNT(*) FROM artwork WHERE owner_type = 'list'",
+                    [],
+                    |r| r.get(0),
+                )?)
+            })
+        })
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_list_without_a_usable_cover_makes_no_request_or_remembers_the_miss() {
+    let (_d, state, _) = setup(Some(true));
+    list_with_cover(&state, None);
+    let mock = Mock::new(|_| not_found());
+    let svc = ArtworkService::new(mock.clone());
+    let cancel = CancellationToken::new();
+    assert!(
+        svc.fetch_list_cover(&state, LIST, &cancel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(mock.calls().is_empty());
+
+    // A cover that isn't there is asked for once, not on every visit.
+    state
+        .with_db(|db| {
+            db.write(|tx| {
+                tx.execute("UPDATE list SET image_url = ?1", [COVER])
+                    .map_err(Into::into)
+            })
+        })
+        .unwrap();
+    assert!(
+        svc.fetch_list_cover(&state, LIST, &cancel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        svc.fetch_list_cover(&state, LIST, &cancel)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(mock.calls().len(), 1);
+}
+
 #[test]
 fn serves_only_recorded_files() {
     let (_d, state, _) = setup(Some(true));

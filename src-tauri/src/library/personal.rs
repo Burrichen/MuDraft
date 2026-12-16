@@ -136,6 +136,24 @@ pub fn mark_listen_list_track(tx: &Transaction<'_>, track_id: &str, marked: bool
     Ok(())
 }
 
+/// Tick a track off as part of rating it: rating a track means it was listened to. Does
+/// nothing unless the track is on the edition chosen for its album's Listen List entry
+/// (so rating a track elsewhere never fails or changes anything). Like every tick, this is
+/// progress, not a logged listen.
+pub fn mark_listen_list_track_if_listed(tx: &Transaction<'_>, track_id: &str) -> AppResult<()> {
+    tx.execute(
+        "INSERT INTO listen_list_track (album_id, track_id)
+         SELECT l.album_id, t.id
+         FROM track t
+         JOIN edition e ON e.id = t.edition_id
+         JOIN listen_list_entry l ON l.album_id = e.album_id AND l.edition_id = t.edition_id
+         WHERE t.id = ?1
+         ON CONFLICT DO NOTHING",
+        params![track_id],
+    )?;
+    Ok(())
+}
+
 /// Track IDs marked as listened on the album's Listen List entry.
 pub fn listen_list_progress(conn: &Connection, album_id: &str) -> AppResult<Vec<String>> {
     let mut stmt = conn

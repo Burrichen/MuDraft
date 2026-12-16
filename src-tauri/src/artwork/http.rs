@@ -1,5 +1,5 @@
-//! Image downloads from the Cover Art Archive. HTTPS only, redirects limited to the
-//! Archive's own hosts, and responses capped while streaming.
+//! Image downloads from the Cover Art Archive and NTS. HTTPS only, redirects limited to
+//! those sites' own hosts, and responses capped while streaming.
 
 use std::time::Duration;
 
@@ -29,9 +29,14 @@ pub trait ImageTransport: Send + Sync {
     fn get<'a>(&'a self, url: &'a str) -> BoxFuture<'a, Result<ImageResponse, ImageError>>;
 }
 
-/// Hosts a Cover Art Archive request may be redirected to.
+/// Hosts an image request may be sent to or redirected to: the Cover Art Archive, and NTS's
+/// image servers (episode pictures).
 pub fn allowed_host(host: &str) -> bool {
-    host == "coverartarchive.org" || host == "archive.org" || host.ends_with(".archive.org")
+    host == "coverartarchive.org"
+        || host == "archive.org"
+        || host.ends_with(".archive.org")
+        || host == "ntslive.co.uk"
+        || host.ends_with(".ntslive.co.uk")
 }
 
 pub fn redirect_allowed(url: &Url, previous_hops: usize) -> Result<(), String> {
@@ -134,6 +139,9 @@ mod tests {
         assert!(ok("https://evil.example/archive.org").is_err());
         assert!(ok("https://archive.org.evil.example/x").is_err());
         assert!(ok("https://notarchive.org/x").is_err());
+        assert!(ok("https://media2.ntslive.co.uk/resize/800x800/x.jpeg").is_ok());
+        assert!(ok("https://ntslive.co.uk.evil.example/x").is_err());
+        assert!(ok("https://notntslive.co.uk/x").is_err());
         assert!(redirect_allowed(&Url::parse("https://archive.org/x").unwrap(), 5).is_err());
         assert!(ReqwestImageTransport::new().is_ok());
     }

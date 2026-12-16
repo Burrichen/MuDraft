@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-list-cover-fetch"
+description = "Enables the list_cover_fetch command without any pre-configured scope."
+commands.allow = ["list_cover_fetch"]
+
+[[permission]]
+identifier = "deny-list-cover-fetch"
+description = "Denies the list_cover_fetch command without any pre-configured scope."
+commands.deny = ["list_cover_fetch"]
