@@ -6,8 +6,8 @@
 - **Update 1 — Lists** (§11), 1.5.0 (published): schema v17, Pitchfork importer, reviewed MusicBrainz matches, lists in export and sync.
 - **Android APK** (`docs/ANDROID.md`), merged: no Stats, Lists included.
 - **Mobile overhaul, step 1** (branch `feat/mobile-overhaul`, from main): portrait phones (≤45rem) get a bottom bar (Listen List, Next Up, Collection, Lists, More) instead of the sidebar; `/more` holds Settings (and Stats on desktop) and the storage status. Liked is out of scope.
-- **Mobile P1** (same branch): phone-only (portrait, ≤45rem, touch) compact rows, two-column grid, search + Filters sheet, ⋮ action sheet, touch rating sheet (`RatingField`). Desktop unchanged.
-- **Mobile Next Up, Lists, Settings** (same branch): compact Next Up rows, Lists header/row sheets, Settings as eight categories; One-tap Sync on More.
+- **Mobile P1** (same branch): phone-only (portrait, ≤45rem, touch) compact rows, Filters sheet, ⋮ sheets, rating sheet. Desktop unchanged.
+- **Mobile Next Up, Lists, Settings, Sync on More** (same branch).
 - **Mobile album page** (same branch): rating and tracklist first, tap-to-rate stars, sticky rating, sheets, collapsed extras.
 
 ## Checks run
