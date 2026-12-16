@@ -51,6 +51,7 @@ const ROAD = {
 
 function item(n: number, over: Partial<ListItem> = {}): ListItem {
   return {
+    lengthMs: null,
     albumId: `0190f5c3-0000-7000-8000-00000000000${String(n)}`,
     editionId: `0190f5c3-0000-7000-8000-0000000000e${String(n)}`,
     title: `Album ${String(n)}`,
@@ -185,6 +186,20 @@ describe("Listen List on a portrait phone", () => {
 
     await userEvent.click(within(sheet).getByRole("button", { name: "Clear all" }));
     expect(lastQuery()).toMatchObject({ tagIds: [], excludedTagIds: [], genres: [] });
+    expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
+  });
+
+  it("puts album length in the Filters sheet, counts it, and removes it from its chip", async () => {
+    renderApp("/listen-list");
+    await screen.findByText("Homogenic");
+    await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+    const sheet = screen.getByRole("dialog", { name: "Filters" });
+    await userEvent.selectOptions(within(sheet).getByLabelText("Album length"), "45–60 min");
+    expect(lastQuery()).toMatchObject({ minMinutes: 45, maxMinutes: 60 });
+    expect(screen.getByRole("button", { name: "Filters (1)" })).toBeInTheDocument();
+    const chips = screen.getByRole("group", { name: "Active filters" });
+    await userEvent.click(within(chips).getByRole("button", { name: /Length: 45–60 min/ }));
+    expect(lastQuery()).not.toHaveProperty("minMinutes");
     expect(screen.getByRole("button", { name: "Filters" })).toBeInTheDocument();
   });
 

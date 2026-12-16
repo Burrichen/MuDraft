@@ -14,6 +14,7 @@
 
 - Mobile step 1: typecheck, eslint, 316 web tests. Earlier: Rust and release checks passed.
 - **1.6.0 prepared**: versions bumped, notes written, `npm run check` passed.
+- **Album length filter** (`feat/album-length-filter`, from main; no schema change): dropdown on Listen List and Collection, in the phone Filters sheet. Checks passed; no device.
 - Not run: mobile screenshots, native E2E, macOS by hand.
 
 ## Notes

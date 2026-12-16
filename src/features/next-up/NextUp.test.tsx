@@ -79,6 +79,7 @@ const ROAD = {
 
 function item(over: Partial<ListItem> = {}): ListItem {
   return {
+    lengthMs: null,
     albumId: "0190f5c3-0000-7000-8000-0000000000a1",
     editionId: "0190f5c3-0000-7000-8000-0000000000e1",
     title: "Kind of Blue",

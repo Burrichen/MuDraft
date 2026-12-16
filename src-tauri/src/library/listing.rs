@@ -66,6 +66,12 @@ pub struct ListQuery {
     pub year_unknown: bool,
     /// Albums credited to this artist (collaborations included).
     pub artist_id: Option<String>,
+    /// Album length bounds in whole minutes: at least `min_minutes`, under `max_minutes`.
+    /// An album with some tracks of unknown length is judged by the lengths that are known.
+    pub min_minutes: Option<u32>,
+    pub max_minutes: Option<u32>,
+    /// Only albums with no known track length at all.
+    pub length_unknown: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -97,6 +103,9 @@ pub struct ListItem {
     pub edition_count: u32,
     pub genres: Vec<String>,
     pub tags: Vec<TagRef>,
+    /// Total of the known track lengths of this edition, in milliseconds; `None` when no
+    /// track has a known length.
+    pub length_ms: Option<i64>,
     /// UTC RFC 3339 time it was added to this list.
     pub added_at: String,
     /// Cached artwork to show, if any (never triggers a download).
@@ -212,6 +221,17 @@ fn load_rows(conn: &Connection, rows: &str, args: &[&dyn ToSql]) -> AppResult<Ve
         tags.entry(album).or_default().push(tag);
     }
 
+    let mut lengths: HashMap<String, i64> = HashMap::new();
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.edition_id, SUM(t.length_ms) FROM track t
+         WHERE t.length_ms IS NOT NULL AND t.edition_id IN (SELECT edition_id FROM ({rows}))
+         GROUP BY t.edition_id"
+    ))?;
+    for row in stmt.query_map(args, |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? {
+        let (edition, ms) = row?;
+        lengths.insert(edition, ms);
+    }
+
     let mut stmt = conn.prepare(&format!(
         "SELECT l.album_id, l.edition_id, l.added_at, a.title, a.original_year, e.name,
                 (SELECT COUNT(*) FROM edition e2 WHERE e2.album_id = a.id)
@@ -250,6 +270,7 @@ fn load_rows(conn: &Connection, rows: &str, args: &[&dyn ToSql]) -> AppResult<Ve
             listening: listening::summary(conn, &album_id)?,
             genres: genres.remove(&album_id).unwrap_or_default(),
             tags: album_tags,
+            length_ms: lengths.get(&edition_id).copied().filter(|ms| *ms > 0),
             artists: credits.into_iter().map(|(a, _, _)| a).collect(),
             credit,
             album_id,
@@ -326,6 +347,20 @@ pub fn query(conn: &Connection, source: Source, q: &ListQuery) -> AppResult<List
         ));
     }
 
+    if let (Some(min), Some(max)) = (q.min_minutes, q.max_minutes)
+        && min >= max
+    {
+        return Err(AppError::validation(
+            "length",
+            "the shortest length must be below the longest",
+        ));
+    }
+    if q.length_unknown && (q.min_minutes.is_some() || q.max_minutes.is_some()) {
+        return Err(AppError::validation(
+            "length",
+            "choose a length range or unknown length, not both",
+        ));
+    }
     if let Some(d) = q.decade
         && d.rem_euclid(10) != 0
     {
@@ -347,6 +382,18 @@ pub fn query(conn: &Connection, source: Source, q: &ListQuery) -> AppResult<List
                 .is_none_or(|d| i.original_year.is_some_and(|y| (d..d + 10).contains(&y)))
         })
         .filter(|i| !q.year_unknown || i.original_year.is_none())
+        .filter(|i| !q.length_unknown || i.length_ms.is_none())
+        .filter(|i| {
+            if q.min_minutes.is_none() && q.max_minutes.is_none() {
+                return true;
+            }
+            // Albums without a known length can't be placed in a band.
+            let Some(ms) = i.length_ms else {
+                return false;
+            };
+            q.min_minutes.is_none_or(|m| ms >= i64::from(m) * 60_000)
+                && q.max_minutes.is_none_or(|m| ms < i64::from(m) * 60_000)
+        })
         .filter(|i| {
             artist
                 .as_ref()
