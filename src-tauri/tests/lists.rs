@@ -18,6 +18,7 @@ fn entry(artist: &str, title: &str, year: Option<i64>, position: Option<i64>) ->
         year,
         position,
         kind: EntryKind::Album,
+        album_title: None,
     }
 }
 
@@ -673,4 +674,42 @@ fn a_track_can_be_marked_listened_and_an_album_entry_cannot() {
         "not_found"
     );
     assert!(!detail(&db).entries[2].marked);
+}
+
+#[test]
+fn a_track_remembers_its_album_for_grouping_but_an_album_entry_does_not() {
+    let (_d, mut db) = open_temp();
+    let with_album = |artist: &str, title: &str, album: Option<&str>, kind: EntryKind| NewEntry {
+        kind,
+        album_title: album.map(str::to_owned),
+        ..entry(artist, title, Some(2020), None)
+    };
+    let list = db
+        .write(|tx| {
+            lists::create(
+                tx,
+                "Singles",
+                None,
+                &[
+                    with_album("Doves", "Genesis", Some("  Genesis "), EntryKind::Track),
+                    with_album("Ada", "Cola", None, EntryKind::Track),
+                    with_album("Pavement", "Range Life", Some("Ignored"), EntryKind::Album),
+                ],
+            )
+        })
+        .unwrap();
+    let d = db.read(|c| lists::detail(c, &list)).unwrap();
+    let got: Vec<_> = d
+        .entries
+        .iter()
+        .map(|e| (e.title.as_str(), e.album_title.as_deref()))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("Genesis", Some("Genesis")),
+            ("Cola", None),
+            ("Range Life", None)
+        ]
+    );
 }

@@ -13,7 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::library::lists::{
     self, EntriesAdded, ListDetail, ListSummary, ListenListAdded, NewEntry,
 };
-use crate::list_import::{ListImport, ListImporter, spotify_csv};
+use crate::list_import::{ListImport, ListImporter, spotify_csv, spotify_csv::PlaylistMode};
 use crate::state::AppState;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -115,10 +115,13 @@ pub async fn list_import_preview(
     importer.preview(&url).await
 }
 
-/// Choose a Spotify playlist CSV and read it as albums for review. Nothing is saved;
-/// `None` when the dialog is cancelled.
+/// Choose a Spotify playlist CSV and read it as albums, or as its singles, for review.
+/// Nothing is saved; `None` when the dialog is cancelled.
 #[tauri::command]
-pub async fn list_import_playlist_csv(app: AppHandle) -> AppResult<Option<ListImport>> {
+pub async fn list_import_playlist_csv(
+    app: AppHandle,
+    mode: Option<PlaylistMode>,
+) -> AppResult<Option<ListImport>> {
     let Some(file) = files::pick_open(
         &app,
         "playlist-csv",
@@ -133,7 +136,7 @@ pub async fn list_import_playlist_csv(app: AppHandle) -> AppResult<Option<ListIm
     };
     let bytes = std::fs::read(file.path())
         .map_err(|e| AppError::validation("file", format!("couldn't read it: {e}")))?;
-    spotify_csv::parse(&bytes, file.name()).map(Some)
+    spotify_csv::parse(&bytes, file.name(), mode.unwrap_or_default()).map(Some)
 }
 
 #[tauri::command]

@@ -28,6 +28,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0018_list_entry_kind.sql"),
     include_str!("migrations/0019_list_cover.sql"),
     include_str!("migrations/0020_list_track_listened.sql"),
+    include_str!("migrations/0021_list_entry_album.sql"),
 ];
 
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -443,6 +444,43 @@ mod tests {
         };
         assert_eq!(asap(None), "#d4a017", "old default becomes mustard");
         assert_eq!(asap(Some("#22d3ee")), "#22d3ee", "a chosen colour is kept");
+    }
+
+    #[test]
+    fn v21_keeps_every_list_entry_and_leaves_the_new_album_empty() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("v20.sqlite3");
+        {
+            let conn = Connection::open(&path).unwrap();
+            for (i, sql) in MIGRATIONS.iter().take(20).enumerate() {
+                conn.execute_batch(sql).unwrap();
+                conn.pragma_update(None, "user_version", i as i64 + 1)
+                    .unwrap();
+            }
+            conn.execute_batch(
+                "INSERT INTO list (id, name) VALUES ('l', 'L');
+                 INSERT INTO list_entry (id, list_id, position, artist_name, title, year, kind, listened)
+                     VALUES ('e1', 'l', 1, 'Doves', 'Genesis', 2020, 'track', 1),
+                            ('e2', 'l', 2, 'Pavement', 'Range Life', NULL, 'album', 0);",
+            )
+            .unwrap();
+        }
+        let db = Database::open(&path).unwrap();
+        let rows: Vec<(String, String, bool, Option<String>)> = db
+            .conn
+            .prepare("SELECT id, title, listened, album_title FROM list_entry ORDER BY position")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            [
+                ("e1".into(), "Genesis".into(), true, None),
+                ("e2".into(), "Range Life".into(), false, None)
+            ]
+        );
     }
 
     #[test]

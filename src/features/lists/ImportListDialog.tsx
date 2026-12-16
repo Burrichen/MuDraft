@@ -6,6 +6,7 @@ import {
   createList,
   previewListImport,
   previewPlaylistCsv,
+  type PlaylistMode,
   type ListImport,
 } from "../../services/lists";
 import "../match/match.css";
@@ -46,6 +47,7 @@ export function ImportListDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ListImport | null>(null);
+  const [mode, setMode] = useState<PlaylistMode>("albums");
   const [name, setName] = useState("");
 
   async function readPage() {
@@ -67,7 +69,7 @@ export function ImportListDialog({
     setBusy(true);
     setError(null);
     try {
-      const found = await previewPlaylistCsv();
+      const found = await previewPlaylistCsv(mode);
       if (found) {
         setPreview(found);
         setName(found.name);
@@ -91,6 +93,7 @@ export function ImportListDialog({
           title: e.title,
           year: e.year,
           kind: e.kind,
+          albumTitle: e.albumTitle ?? null,
         }));
         const { added, duplicates } = await addListEntries(target.id, rows);
         onImported(
@@ -111,8 +114,12 @@ export function ImportListDialog({
 
   const count = preview?.entries.length ?? 0;
   // A tracklist (NTS) is read as tracks; everything else as albums.
-  const noun = preview?.entries.every((e) => e.kind === "track") ? "track" : "album";
   const playlist = source === "playlist";
+  const noun = !preview?.entries.every((e) => e.kind === "track")
+    ? "album"
+    : playlist && mode === "singles"
+      ? "single"
+      : "track";
   return (
     <Dialog
       open={open}
@@ -168,12 +175,49 @@ export function ImportListDialog({
     >
       {playlist ? (
         !preview && (
-          <p className="match-note">
-            Export your playlist to a CSV first (for example with Exportify). MuDraft groups its
-            tracks into albums, shows you the result, and saves nothing until you confirm. Albums
-            you don’t have yet go through a reviewed MusicBrainz match; nothing is added
-            automatically.
-          </p>
+          <>
+            <fieldset className="list-mode">
+              <legend>Import as</legend>
+              <label>
+                <input
+                  type="radio"
+                  name={`${urlId}-mode`}
+                  checked={mode === "albums"}
+                  onChange={() => {
+                    setMode("albums");
+                  }}
+                />
+                <span>
+                  Albums
+                  <small>One entry per album the playlist’s tracks are from.</small>
+                </span>
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name={`${urlId}-mode`}
+                  checked={mode === "singles"}
+                  onChange={() => {
+                    setMode("singles");
+                  }}
+                />
+                <span>
+                  Singles only
+                  <small>
+                    Keeps tracks whose album has the same name and is the only one from it in the
+                    playlist, as tracks. Spotify’s export doesn’t say which releases are singles, so
+                    this is a guess you can review.
+                  </small>
+                </span>
+              </label>
+            </fieldset>
+            <p className="match-note">
+              Export your playlist to a CSV first (for example with Exportify). MuDraft shows you
+              the result and saves nothing until you confirm.
+              {mode === "albums" &&
+                " Albums you don’t have yet go through a reviewed MusicBrainz match; nothing is added automatically."}
+            </p>
+          </>
         )
       ) : (
         <form

@@ -101,6 +101,7 @@ fn parse(info: Episode, tracklist: Tracklist, url: &Url) -> AppResult<ListImport
             year: None,
             position: i64::try_from(entries.len() + 1).unwrap_or(i64::MAX),
             kind: EntryKind::Track,
+            album_title: None,
         });
     }
     if total == 0 {

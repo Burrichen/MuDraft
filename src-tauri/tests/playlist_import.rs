@@ -5,7 +5,7 @@ mod common;
 use common::{album, artist, edition, open_temp};
 use mudraft_lib::library::lists::{self, EntryStatus, NewEntry};
 use mudraft_lib::library::personal;
-use mudraft_lib::list_import::spotify_csv;
+use mudraft_lib::list_import::spotify_csv::{self, PlaylistMode};
 
 const EXPORT: &str = "\u{feff}Track URI,Track Name,Album Name,Artist Name(s),Release Date,Duration (ms),Popularity,Explicit,Added By,Added At,Genres,Record Label\n\
 spotify:track:1,Cut Your Hair,\"Crooked Rain, Crooked Rain\",Pavement,1994-02-08,189000,60,false,u,2024-01-01T00:00:00Z,\"indie rock;lo-fi\",Matador\n\
@@ -24,13 +24,15 @@ fn new_entries(list: &mudraft_lib::list_import::ListImport) -> Vec<NewEntry> {
             year: e.year,
             position: Some(e.position),
             kind: e.kind,
+            album_title: e.album_title.clone(),
         })
         .collect()
 }
 
 #[test]
 fn a_playlist_export_becomes_a_list_judged_against_the_library() {
-    let list = spotify_csv::parse(EXPORT.as_bytes(), "road_trip.csv").unwrap();
+    let list =
+        spotify_csv::parse(EXPORT.as_bytes(), "road_trip.csv", PlaylistMode::Albums).unwrap();
     assert_eq!(list.entries.len(), 4);
     println!("{:?}", list.summary);
 

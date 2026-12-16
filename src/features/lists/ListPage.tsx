@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { PreferencesContext } from "../../app/preferencesContext";
 import { useBack } from "../../app/useBack";
@@ -29,6 +29,7 @@ import {
 import { Icon } from "../../components/Icon";
 import { ActionSheet, MenuButton, type SheetAction } from "../library/ActionSheet";
 import { MatchDialog, type MatchChoice } from "../match/MatchDialog";
+import { GROUP_LABELS, groupEntries, type GroupBy } from "./grouping";
 import { ImportListDialog } from "./ImportListDialog";
 import { AddAlbumDialog, DeleteListDialog, NameListDialog } from "./ListDialogs";
 import "./lists.css";
@@ -211,6 +212,8 @@ export function ListPage() {
   const back = useBack("/lists");
   const mobile = useIsMobile();
   const [menu, setMenu] = useState(false);
+  const [groupBy, setGroupBy] = useState<GroupBy>("order");
+  const groupId = useId();
   const [load, setLoad] = useState<Load>({ kind: "loading" });
   const [retry, setRetry] = useState(0);
   const [dialog, setDialog] = useState<{ kind: DialogKind | null; nonce: number }>({
@@ -483,32 +486,32 @@ export function ListPage() {
         </div>
       )}
       {total > 0 && (
-      <div className="panel list-progress">
-        <ProgressBar label="Listened" value={listened} max={total} />
-        {mobile ? (
-          <p className="list-muted">
-            {listened} of {total} listened · {percent}%
-            {onListenList > 0 ? ` · ${String(onListenList)} on your Listen List` : ""}
-          </p>
-        ) : (
-          <p className="list-muted">
-            Albums in your Collection count as listened. Albums only on your Listen List
-            {onListenList > 0 ? ` (${String(onListenList)} here)` : ""} don’t count yet.
-            {tracks > 0 && " A track counts once you mark it listened to with the eye."}
-          </p>
-        )}
-        {missing > 0 && (
-          <div className="list-missing">
+        <div className="panel list-progress">
+          <ProgressBar label="Listened" value={listened} max={total} />
+          {mobile ? (
             <p className="list-muted">
-              {plural(missing)} aren’t in your library yet. They’re added only after you pick the
-              right MusicBrainz match, so nothing is duplicated.
+              {listened} of {total} listened · {percent}%
+              {onListenList > 0 ? ` · ${String(onListenList)} on your Listen List` : ""}
             </p>
-            <Button onClick={() => void findMissing()}>
-              Find {plural(missing)} on MusicBrainz…
-            </Button>
-          </div>
-        )}
-      </div>
+          ) : (
+            <p className="list-muted">
+              Albums in your Collection count as listened. Albums only on your Listen List
+              {onListenList > 0 ? ` (${String(onListenList)} here)` : ""} don’t count yet.
+              {tracks > 0 && " A track counts once you mark it listened to with the eye."}
+            </p>
+          )}
+          {missing > 0 && (
+            <div className="list-missing">
+              <p className="list-muted">
+                {plural(missing)} aren’t in your library yet. They’re added only after you pick the
+                right MusicBrainz match, so nothing is duplicated.
+              </p>
+              <Button onClick={() => void findMissing()}>
+                Find {plural(missing)} on MusicBrainz…
+              </Button>
+            </div>
+          )}
+        </div>
       )}
       {actionError && (
         <p className="match-note match-note-error list-note" role="alert">
@@ -527,39 +530,70 @@ export function ListPage() {
           description="Add an album by hand, or import a whole ranked list from a web page."
         />
       ) : (
-        <ol
-          className="list-entries"
-          aria-label={`Albums in ${list.name}`}
-          data-leading={tracks > 0 || undefined}
-        >
-          {list.entries.map((entry) => (
-            <EntryItem
-              key={entry.id}
-              entry={entry}
-              from={location.pathname}
-              leading={tracks > 0}
-              onAdd={() => {
-                if (entry.status === "missing") {
-                  setMatching(entry);
-                  return;
-                }
-                void run(async () => listenListMessage(await addEntryToListenList(entry.id)));
-              }}
-              onMark={(listened) => {
-                void run(async () => {
-                  await markListEntry(entry.id, listened);
-                  return null;
-                });
-              }}
-              onRemove={() => {
-                void run(async () => {
-                  await removeListEntry(entry.id);
-                  return `Removed “${entry.title}” from this list.`;
-                });
-              }}
-            />
+        <>
+          {list.entries.length > 1 && (
+            <div className="list-group-bar">
+              <label htmlFor={groupId}>Group by</label>
+              <select
+                id={groupId}
+                className="import-select"
+                value={groupBy}
+                onChange={(e) => {
+                  setGroupBy(e.target.value as GroupBy);
+                }}
+              >
+                {(Object.keys(GROUP_LABELS) as GroupBy[]).map((g) => (
+                  <option key={g} value={g}>
+                    {GROUP_LABELS[g]}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          {groupEntries(list.entries, groupBy).map((group) => (
+            <section key={group.key} className="list-group" aria-label={group.label ?? undefined}>
+              {group.label !== null && (
+                <h2 className="list-group-title">
+                  {group.label}
+                  <span className="list-group-count">{group.entries.length}</span>
+                </h2>
+              )}
+              <ol
+                className="list-entries"
+                aria-label={group.label ?? `Albums in ${list.name}`}
+                data-leading={tracks > 0 || undefined}
+              >
+                {group.entries.map((entry) => (
+                  <EntryItem
+                    key={entry.id}
+                    entry={entry}
+                    from={location.pathname}
+                    leading={tracks > 0}
+                    onAdd={() => {
+                      if (entry.status === "missing") {
+                        setMatching(entry);
+                        return;
+                      }
+                      void run(async () => listenListMessage(await addEntryToListenList(entry.id)));
+                    }}
+                    onMark={(listened) => {
+                      void run(async () => {
+                        await markListEntry(entry.id, listened);
+                        return null;
+                      });
+                    }}
+                    onRemove={() => {
+                      void run(async () => {
+                        await removeListEntry(entry.id);
+                        return `Removed “${entry.title}” from this list.`;
+                      });
+                    }}
+                  />
+                ))}
+              </ol>
+            </section>
           ))}
-        </ol>
+        </>
       )}
 
       {matching && (

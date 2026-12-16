@@ -72,6 +72,7 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         status: "listened",
         marked: false,
         albumId: ALBUM,
+        albumTitle: null,
       },
       {
         id: "e2",
@@ -83,6 +84,7 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         status: "listen_list",
         marked: false,
         albumId: null,
+        albumTitle: null,
       },
       {
         id: "e3",
@@ -94,6 +96,7 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         status: "in_library",
         marked: false,
         albumId: null,
+        albumTitle: null,
       },
       {
         id: "e4",
@@ -105,6 +108,7 @@ function detail(overrides: Partial<ListDetail> = {}): ListDetail {
         status: "missing",
         marked: false,
         albumId: null,
+        albumTitle: null,
       },
     ],
     ...overrides,
@@ -418,6 +422,99 @@ describe("Lists", () => {
     );
   });
 
+  it("reads only the singles of a playlist when asked, and keeps each single's album", async () => {
+    vi.mocked(listLists).mockResolvedValue([]);
+    vi.mocked(getList).mockResolvedValue(detail());
+    vi.mocked(previewPlaylistCsv).mockResolvedValue({
+      name: "my singles",
+      sourceUrl: null,
+      imageUrl: null,
+      summary: "Found 2 singles among 5 tracks.",
+      entries: [
+        {
+          artistName: "Doves",
+          title: "Genesis",
+          year: 2020,
+          position: 1,
+          kind: "track",
+          albumTitle: "Genesis",
+        },
+        {
+          artistName: "Ada",
+          title: "Cola",
+          year: 2021,
+          position: 2,
+          kind: "track",
+          albumTitle: "Cola",
+        },
+      ],
+    });
+    renderApp("/lists");
+    await userEvent.click(await screen.findByRole("button", { name: "Import Spotify playlist" }));
+    const dialog = await screen.findByRole("dialog", { name: "Import a Spotify playlist" });
+    await userEvent.click(within(dialog).getByRole("radio", { name: /Singles only/ }));
+    await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
+    expect(previewPlaylistCsv).toHaveBeenCalledWith("singles");
+    await userEvent.click(
+      await within(dialog).findByRole("button", { name: "Create list with 2 singles" }),
+    );
+    expect(createList).toHaveBeenCalledWith(
+      "my singles",
+      null,
+      expect.arrayContaining([
+        expect.objectContaining({ title: "Genesis", kind: "track", albumTitle: "Genesis" }),
+      ]),
+      null,
+    );
+  });
+
+  it("groups a list by artist, album, year or title and back to list order", async () => {
+    const track = (id: string, position: number, artist: string, title: string, year: number) => ({
+      id,
+      position,
+      artistName: artist,
+      title,
+      year,
+      kind: "track" as const,
+      status: "track" as const,
+      marked: false,
+      albumId: null,
+      albumTitle: title,
+    });
+    vi.mocked(getList).mockResolvedValue(
+      detail({
+        progress: { total: 3, listened: 0, onListenList: 0, tracks: 3 },
+        entries: [
+          track("t1", 1, "Doves", "Genesis", 2020),
+          track("t2", 2, "Ada", "Cola", 2021),
+          track("t3", 3, "Doves", "Black and White Town", 2005),
+        ],
+      }),
+    );
+    renderApp(`/lists/${LIST}`);
+    const groupBy = await screen.findByRole("combobox", { name: "Group by" });
+    expect(screen.queryByRole("heading", { level: 2, name: /Doves/ })).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(groupBy, "Artist");
+    const doves = screen.getByRole("heading", { level: 2, name: /Doves/ });
+    expect(doves).toHaveTextContent("2");
+    expect(
+      within(screen.getByRole("region", { name: "Doves" })).getAllByRole("listitem"),
+    ).toHaveLength(2);
+    expect(screen.getByRole("heading", { level: 2, name: /Ada/ })).toBeInTheDocument();
+
+    await userEvent.selectOptions(groupBy, "Release year");
+    expect(
+      screen.getAllByRole("heading", { level: 2 }).map((h) => h.firstChild?.textContent),
+    ).toEqual(["2021", "2020", "2005"]);
+
+    await userEvent.selectOptions(groupBy, "Title (A–Z)");
+    expect(screen.getByRole("heading", { level: 2, name: /^B/ })).toBeInTheDocument();
+
+    await userEvent.selectOptions(groupBy, "List order");
+    expect(screen.queryByRole("heading", { level: 2 })).not.toBeInTheDocument();
+  });
+
   it("does nothing when the playlist file dialog is cancelled", async () => {
     vi.mocked(listLists).mockResolvedValue([]);
     vi.mocked(previewPlaylistCsv).mockResolvedValue(null);
@@ -465,8 +562,14 @@ describe("Lists", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Choose CSV file" }));
     await userEvent.click(await within(dialog).findByRole("button", { name: "Add 2 albums" }));
     expect(addListEntries).toHaveBeenCalledWith(LIST, [
-      { artistName: "Pavement", title: "Crooked Rain", year: 1994, kind: "album" },
-      { artistName: "Doves", title: "Rapture", year: 2020, kind: "album" },
+      {
+        artistName: "Pavement",
+        title: "Crooked Rain",
+        year: 1994,
+        kind: "album",
+        albumTitle: null,
+      },
+      { artistName: "Doves", title: "Rapture", year: 2020, kind: "album", albumTitle: null },
     ]);
     expect(await screen.findByText(/1 already in this list/)).toBeInTheDocument();
   });
@@ -546,6 +649,7 @@ describe("Lists", () => {
       status: marked ? ("listened" as const) : ("track" as const),
       marked,
       albumId: null,
+      albumTitle: null,
     });
     vi.mocked(listLists).mockResolvedValue([]);
     vi.mocked(getList).mockResolvedValue(

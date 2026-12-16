@@ -61,6 +61,9 @@ pub struct NewEntry {
     pub position: Option<i64>,
     #[serde(default)]
     pub kind: EntryKind,
+    /// The album a track is on, when the source says; used only to group a list.
+    #[serde(default)]
+    pub album_title: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -105,6 +108,8 @@ pub struct EntryView {
     pub artist_name: String,
     pub title: String,
     pub year: Option<i64>,
+    /// The album a track entry is on, if known; an album entry is its own album.
+    pub album_title: Option<String>,
     pub kind: EntryKind,
     pub status: EntryStatus,
     /// The user marked this track as listened to (always false for an album entry).
@@ -310,6 +315,7 @@ struct EntryRow {
     album_id: Option<String>,
     kind: EntryKind,
     listened: bool,
+    album_title: Option<String>,
 }
 
 /// The fields a CSV row for this entry carries, so a reviewed import's fingerprint of the
@@ -328,7 +334,7 @@ fn row_fields(entry: &EntryRow) -> RowFields {
 
 fn entry_rows(conn: &Connection, list_id: Option<&str>) -> AppResult<Vec<EntryRow>> {
     let mut stmt = conn.prepare(
-        "SELECT id, list_id, position, artist_name, title, year, album_id, kind, listened FROM list_entry
+        "SELECT id, list_id, position, artist_name, title, year, album_id, kind, listened, album_title FROM list_entry
          WHERE ?1 IS NULL OR list_id = ?1 ORDER BY list_id, position, id",
     )?;
     let rows = stmt.query_map(params![list_id], |r| {
@@ -342,6 +348,7 @@ fn entry_rows(conn: &Connection, list_id: Option<&str>) -> AppResult<Vec<EntryRo
             album_id: r.get(6)?,
             kind: EntryKind::from_db(&r.get::<_, String>(7)?),
             listened: r.get(8)?,
+            album_title: r.get(9)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -363,6 +370,10 @@ fn view(lib: &Library, row: EntryRow) -> EntryView {
         artist_name: row.artist_name,
         title: row.title,
         year: row.year,
+        album_title: match row.kind {
+            EntryKind::Track => row.album_title,
+            EntryKind::Album => None,
+        },
         status,
         marked,
         album_id: album.map(|a| a.id.clone()),
@@ -588,6 +599,11 @@ pub fn add_entries(
             },
             &entry.title,
         )?;
+        let album_title = if entry.kind == EntryKind::Track {
+            optional_text("album", entry.album_title.as_deref())?
+        } else {
+            None
+        };
         if let Some(y) = entry.year
             && !(1000..=9999).contains(&y)
         {
@@ -606,8 +622,8 @@ pub fn add_entries(
         let position = entry.position.unwrap_or(next);
         next = next.max(position + 1);
         tx.execute(
-            "INSERT INTO list_entry (id, list_id, position, artist_name, title, year, kind)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO list_entry (id, list_id, position, artist_name, title, year, kind, album_title)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 new_id(),
                 list_id,
@@ -615,7 +631,8 @@ pub fn add_entries(
                 artist,
                 title,
                 entry.year,
-                entry.kind.as_str()
+                entry.kind.as_str(),
+                album_title
             ],
         )?;
         added += 1;

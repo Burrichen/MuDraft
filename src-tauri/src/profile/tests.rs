@@ -170,8 +170,8 @@ fn rich_profile(s: &AppState) {
                 [&album, &std_ed.edition_id],
             )?;
             let list = lists::create(tx, "Best of", Some("https://pitchfork.com/story/x/"), &[
-                NewEntry { artist_name: "Alpha".into(), title: "Shared".into(), year: Some(1997), position: Some(1), kind: Default::default() },
-                NewEntry { artist_name: "Gamma".into(), title: "Unowned".into(), year: None, position: None, kind: Default::default() },
+                NewEntry { artist_name: "Alpha".into(), title: "Shared".into(), year: Some(1997), position: Some(1), kind: Default::default(), album_title: None },
+                NewEntry { artist_name: "Gamma".into(), title: "Unowned".into(), year: None, position: None, kind: Default::default(), album_title: None },
             ])?;
             tx.execute(
                 "UPDATE list_entry SET album_id = ?1 WHERE position = 1 AND list_id = ?2",

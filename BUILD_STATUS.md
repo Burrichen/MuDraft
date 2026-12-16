@@ -14,6 +14,7 @@
 
 - Mobile step 1: typecheck, eslint, 316 web tests. Earlier: Rust and release checks passed.
 - **1.6.0 prepared**: versions bumped, notes written, `npm run check` passed.
+- **Spotify singles** (`feat/spotify-singles`, merges the Spotify/NTS branch; schema v21 adds `list_entry.album_title`): import a playlist as singles (guessed from the CSV), and group any list by artist, album, year or title. Checks passed; not run on a device.
 - Not run: mobile screenshots, native E2E, macOS by hand.
 
 ## Notes
@@ -28,4 +29,4 @@
 
 ## Next step
 
-Test the 1.6.0 draft installers, publish by hand, then the remaining spec items.
+Review these branches, then release.

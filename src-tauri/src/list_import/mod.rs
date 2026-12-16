@@ -35,6 +35,8 @@ pub struct ImportedEntry {
     pub year: Option<i64>,
     pub position: i64,
     pub kind: EntryKind,
+    /// The album a track is on, when the source names one (a Spotify playlist row does).
+    pub album_title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

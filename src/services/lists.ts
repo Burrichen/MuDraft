@@ -38,6 +38,8 @@ export interface ListEntry {
   marked: boolean;
   /** The library album this entry matches, if any; never set on a track. */
   albumId: string | null;
+  /** The album a track is on, when the source named one (a Spotify playlist does). */
+  albumTitle: string | null;
 }
 
 export interface ListDetail extends ListSummary {
@@ -53,6 +55,8 @@ export interface NewListEntry {
   position?: number | null;
   /** Defaults to an album. */
   kind?: EntryKind;
+  /** The album a track is on; only used to group a list. */
+  albumTitle?: string | null;
 }
 
 export interface ListImport {
@@ -128,7 +132,8 @@ function entry(raw: unknown): ListEntry {
     (raw.kind !== "album" && raw.kind !== "track") ||
     typeof raw.marked !== "boolean" ||
     !STATUSES.includes(raw.status as EntryStatus) ||
-    (raw.albumId !== null && typeof raw.albumId !== "string")
+    (raw.albumId !== null && typeof raw.albumId !== "string") ||
+    (raw.albumTitle !== null && typeof raw.albumTitle !== "string")
   ) {
     throw invalid("List entry");
   }
@@ -143,6 +148,7 @@ function outgoing(entries: readonly NewListEntry[]) {
     year: e.year ?? null,
     position: e.position ?? null,
     kind: e.kind ?? "album",
+    albumTitle: e.albumTitle ?? null,
   }));
 }
 
@@ -231,9 +237,14 @@ export async function previewListImport(url: string): Promise<ListImport> {
   return listImport(await callNative("list_import_preview", { url }));
 }
 
+/** Read a playlist as one entry per album, or only its guessed singles as tracks. */
+export type PlaylistMode = "albums" | "singles";
+
 /** Reads a Spotify playlist CSV chosen by the user. Null if the dialog is cancelled. */
-export async function previewPlaylistCsv(): Promise<ListImport | null> {
-  const raw = await callNative("list_import_playlist_csv");
+export async function previewPlaylistCsv(
+  mode: PlaylistMode = "albums",
+): Promise<ListImport | null> {
+  const raw = await callNative("list_import_playlist_csv", { mode });
   return raw === null ? null : listImport(raw);
 }
 

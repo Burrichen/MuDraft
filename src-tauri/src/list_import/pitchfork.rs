@@ -36,6 +36,7 @@ pub fn parse(html: &str, source_url: &str) -> AppResult<ListImport> {
                 year: None,
                 position: rank,
                 kind: EntryKind::Album,
+                album_title: None,
             },
             end,
         ));
