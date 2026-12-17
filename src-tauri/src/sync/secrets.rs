@@ -83,7 +83,7 @@ impl OsSecretStore {
         #[cfg(target_os = "android")]
         {
             use keyring_core::api::CredentialStoreApi as _;
-            let store = android_native_keyring_store::Store::new().map_err(describe)?;
+            let store = android_store()?;
             store.build(&self.service, ACCOUNT, None).map_err(describe)
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "android")))]
@@ -95,6 +95,24 @@ impl OsSecretStore {
     }
 }
 
+/// The Android store. The default store fails for good with `BadStoreFormat` when its
+/// Keystore key survives but its preferences file is gone (reinstall, restored backup,
+/// cleared data), and the crate cannot remove such a key. Nothing readable is lost in that
+/// state, so fall back to a separately named store (its own key and file). Working
+/// installs keep the default store and their saved token.
+#[cfg(target_os = "android")]
+fn android_store() -> AppResult<std::sync::Arc<android_native_keyring_store::Store>> {
+    use android_native_keyring_store::Store;
+    match Store::new() {
+        Ok(store) => Ok(store),
+        Err(keyring_core::Error::BadStoreFormat(_)) => {
+            let named = std::collections::HashMap::from([("name", "mudraft-sync")]);
+            Store::new_with_configuration(&named).map_err(describe)
+        }
+        Err(e) => Err(describe(e)),
+    }
+}
+
 /// Describe a store error without anything it carries (some variants hold secret bytes).
 fn describe(e: keyring_core::Error) -> AppError {
     use keyring_core::Error as E;
@@ -103,8 +121,17 @@ fn describe(e: keyring_core::Error) -> AppError {
         E::BadEncoding(_) | E::BadDataFormat(..) => {
             "the saved token is unreadable; remove it and add it again"
         }
-        E::NoDefaultStore | E::NotSupportedByStore(_) | E::BadStoreFormat(_) => {
-            "it isn't available"
+        E::NoDefaultStore | E::NotSupportedByStore(_) => "it isn't available",
+        // These carry the crate's own text naming the failing step; it holds no secret.
+        E::BadStoreFormat(m) => {
+            return AppError::StorageUnavailable(format!(
+                "secure credential store: it isn't available ({m})"
+            ));
+        }
+        E::PlatformFailure(m) => {
+            return AppError::StorageUnavailable(format!(
+                "secure credential store: it reported an error ({m})"
+            ));
         }
         E::TooLong(..) | E::Invalid(..) => "it refused the entry",
         E::Ambiguous(_) => "it holds more than one MuDraft token",

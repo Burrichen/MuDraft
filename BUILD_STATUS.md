@@ -23,6 +23,7 @@
 
 ## Blockers
 
+- **1.6.1 (release/1.6.1, draft via CI): Android token store fix in `sync/secrets.rs`**: fallback store when the default Keystore key is orphaned, and error text now names the failing step. Unverified on a device; the Android target can't be compiled here (no NDK). Build the APK and test Save token.
 - First real in-app update (1.4.0 → next) is unverified.
 - `docs/RELEASE_BLOCKERS.md`: two-computer acceptance and real GitHub sync pending.
 
